@@ -1,0 +1,96 @@
+// Package cli defines the DevOps Pipeline CLI command tree.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
+	"github.com/spf13/cobra"
+)
+
+// Streams makes command input and output replaceable in tests.
+type Streams struct {
+	In  io.Reader
+	Out io.Writer
+	Err io.Writer
+}
+
+// NewRootCmd constructs the root command and its global flags.
+func NewRootCmd(streams Streams) *cobra.Command {
+	if streams.In == nil {
+		streams.In = os.Stdin
+	}
+	if streams.Out == nil {
+		streams.Out = os.Stdout
+	}
+	if streams.Err == nil {
+		streams.Err = os.Stderr
+	}
+
+	var logLevel string
+	var logFormat string
+
+	rootCmd := &cobra.Command{
+		Use:           buildinfo.Name,
+		Short:         "Build and deploy containerized applications to AWS ECS",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe foundation currently provides the command framework, build metadata, structured logging and process-level error handling. Deployment commands are added in subsequent implementation phases.",
+		Version:       buildinfo.Version,
+		Args:          noArgs,
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			logger, err := logging.New(logging.Config{
+				Level:  logLevel,
+				Format: logFormat,
+				Output: streams.Err,
+			})
+			if err != nil {
+				return UsageError(err)
+			}
+			slog.SetDefault(logger)
+			slog.Debug("command initialized", "command", cmd.CommandPath())
+			return nil
+		},
+	}
+
+	rootCmd.SetIn(streams.In)
+	rootCmd.SetOut(streams.Out)
+	rootCmd.SetErr(streams.Err)
+	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return UsageError(err)
+	})
+
+	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", "info", "Log verbosity: debug, info, warn or error")
+	rootCmd.PersistentFlags().StringVar(&logFormat, "log-format", "text", "Log output format: text or json")
+
+	rootCmd.AddCommand(newVersionCmd())
+	return rootCmd
+}
+
+func noArgs(cmd *cobra.Command, args []string) error {
+	if err := cobra.NoArgs(cmd, args); err != nil {
+		return UsageError(err)
+	}
+	return nil
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print version and build information",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), buildinfo.String()); err != nil {
+				return fmt.Errorf("write version information: %w", err)
+			}
+			return nil
+		},
+	}
+}

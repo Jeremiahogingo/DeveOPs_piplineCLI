@@ -1,0 +1,25 @@
+# Go build outputs
+/devops
+/devops.exe
+/bin/
+/dist/
+*.test
+*.out
+coverage.out
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS files
+.DS_Store
+Thumbs.db
