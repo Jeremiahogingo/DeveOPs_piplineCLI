@@ -17,7 +17,7 @@ func TestRootCommandShowsHelp(t *testing.T) {
 	}
 
 	for _, expected := range []string{
-		"Build and deploy containerized applications to AWS ECS",
+		"DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.",
 		"version",
 		"--log-level",
 		"--log-format",
