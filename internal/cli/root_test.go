@@ -81,3 +81,16 @@ func TestInvalidLogLevelUsesUsageExitCode(t *testing.T) {
 		t.Fatalf("ExitCode() = %d, want %d", got, ExitCodeUsage)
 	}
 }
+
+func TestInvalidLogFormatUsesUsageExitCode(t *testing.T) {
+	cmd := NewRootCmd(Streams{})
+	cmd.SetArgs([]string{"--log-format", "xml", "version"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected invalid log format to return an error")
+	}
+	if got := ExitCode(err); got != ExitCodeUsage {
+		t.Fatalf("ExitCode() = %d, want %d", got, ExitCodeUsage)
+	}
+}
