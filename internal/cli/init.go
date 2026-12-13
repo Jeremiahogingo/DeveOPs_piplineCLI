@@ -18,7 +18,7 @@ func newInitCmd(configPath *string) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := config.WriteExample(*configPath, force); err != nil {
 				wrapped := fmt.Errorf("initialize project configuration: %w", err)
-				if errors.Is(err, os.ErrExist) || *configPath == "" {
+				if errors.Is(err, os.ErrExist) || strings.TrimSpace(*configPath) == "" {
 					return UsageError(wrapped)
 				}
 				return wrapped
