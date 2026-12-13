@@ -67,6 +67,26 @@ func TestParseRejectsOversizedInput(t *testing.T) {
 	}
 }
 
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errors.New("simulated read failure")
+}
+
+func TestParseReturnsReaderError(t *testing.T) {
+	_, err := Parse(failingReader{})
+	if err == nil || !strings.Contains(err.Error(), "simulated read failure") {
+		t.Fatalf("Parse() error = %v, want reader error", err)
+	}
+}
+
+func TestLoadRejectsMissingFile(t *testing.T) {
+	_, err := Load(t.TempDir() + string(os.PathSeparator) + "missing.yaml")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Load() error = %v, want os.ErrNotExist", err)
+	}
+}
+
 func TestParseRejectsNilReader(t *testing.T) {
 	_, err := Parse(nil)
 	var syntaxErr *SyntaxError
