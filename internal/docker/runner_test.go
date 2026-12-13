@@ -24,13 +24,16 @@ func TestExecRunnerHelperProcess(t *testing.T) {
 		case "streams":
 			_, _ = os.Stdout.WriteString("child stdout")
 			_, _ = os.Stderr.WriteString("child stderr")
+			os.Exit(0)
 		case "failure":
 			_, _ = os.Stderr.WriteString("intentional failure")
 			os.Exit(7)
 		case "sleep":
 			time.Sleep(2 * time.Second)
+			os.Exit(0)
 		default:
-			t.Fatalf("unknown child mode %q", os.Args[index+1])
+			_, _ = os.Stderr.WriteString("unknown child mode")
+			os.Exit(2)
 		}
 		return
 	}
