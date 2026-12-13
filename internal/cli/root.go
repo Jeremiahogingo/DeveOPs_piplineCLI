@@ -54,7 +54,7 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI now includes a reusable, versioned YAML configuration engine with strict parsing, environment overlays, and validation. Docker and AWS deployment capabilities remain subsequent implementation phases.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, and Git-revision-based image tags. ECR publishing and ECS deployment are added in later phases.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
