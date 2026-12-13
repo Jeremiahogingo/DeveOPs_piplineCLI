@@ -89,7 +89,8 @@ func (c *Client) Build(ctx context.Context, options BuildOptions, stdout, stderr
 	if err := validateImageReference(options.Image, options.Tag); err != nil {
 		return BuildResult{}, err
 	}
-	if _, err := c.Inspect(ctx); err != nil {
+	environment, err := c.Inspect(ctx)
+	if err != nil {
 		return BuildResult{}, err
 	}
 	if stdout == nil {
@@ -115,11 +116,7 @@ func (c *Client) Build(ctx context.Context, options BuildOptions, stdout, stderr
 	}
 	args = append(args, paths.Context)
 
-	path, err := c.runner.LookPath("docker")
-	if err != nil {
-		return BuildResult{}, &ToolError{Tool: "docker", Message: "Docker CLI was not found", Err: err}
-	}
-	if err := c.runner.Run(ctx, path, args, stdout, stderr); err != nil {
+	if err := c.runner.Run(ctx, environment.Executable, args, stdout, stderr); err != nil {
 		return BuildResult{}, fmt.Errorf("build Docker image %s:%s: %w", options.Image, options.Tag, err)
 	}
 
