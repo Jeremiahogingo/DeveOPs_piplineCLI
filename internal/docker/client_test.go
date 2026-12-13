@@ -24,6 +24,9 @@ type fakeRunner struct {
 
 func (f *fakeRunner) LookPath(file string) (string, error) {
 	f.lookups = append(f.lookups, file)
+	if f.lookPathErr != nil {
+		return "", f.lookPathErr
+	}
 	if file == "docker" || file == "git" {
 		return f.path, nil
 	}
@@ -45,7 +48,7 @@ func (f *fakeRunner) Run(ctx context.Context, executable string, args []string, 
 		return nil
 	}
 	if len(args) > 0 && args[0] == "buildx" && len(args) > 1 && args[1] == "build" {
-		return nil
+		return f.buildErr
 	}
 	if len(args) > 0 && args[0] == "-C" {
 		_, _ = io.WriteString(stdout, f.gitOut)
@@ -89,9 +92,12 @@ func TestInspectChecksDockerDaemonAndBuildx(t *testing.T) {
 
 func TestInspectReportsMissingDocker(t *testing.T) {
 	runner := newTestRunner()
-	runner.path = ""
-	runner.LookPath = nil
-	_ = runner
+	runner.lookPathErr = errors.New("executable not found")
+	_, err := NewClient(runner).Inspect(context.Background())
+	var toolErr *ToolError
+	if !errors.As(err, &toolErr) || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("Inspect() error = %v, want missing Docker ToolError", err)
+	}
 }
 
 func TestInspectReportsDaemonFailure(t *testing.T) {
@@ -178,6 +184,19 @@ func TestBuildRejectsInvalidInputsBeforeRunningDocker(t *testing.T) {
 				t.Fatal("Docker command was run for invalid inputs")
 			}
 		})
+	}
+}
+
+func TestBuildPropagatesCancellation(t *testing.T) {
+	contextPath, dockerfile := makeBuildContext(t)
+	runner := newTestRunner()
+	runner.buildErr = context.Canceled
+	_, err := NewClient(runner).Build(context.Background(), BuildOptions{
+		Context: contextPath, Dockerfile: dockerfile, Platform: "linux/amd64",
+		Image: "sample-app", Tag: "git-abcdef012345",
+	}, nil, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Build() error = %v, want context.Canceled", err)
 	}
 }
 
