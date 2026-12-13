@@ -65,7 +65,7 @@ func ResolveBuildPaths(contextPath, dockerfile, platform string) (BuildPaths, er
 	}
 	info, err := os.Stat(absoluteContext)
 	if err != nil {
-		return BuildPaths{}, fmt.Errorf("inspect Docker build context %q: %w", absoluteContext, err)
+		return BuildPaths{}, &ValidationError{Field: "build.context", Message: fmt.Sprintf("cannot access %q: %v", absoluteContext, err)}
 	}
 	if !info.IsDir() {
 		return BuildPaths{}, &ValidationError{Field: "build.context", Message: "must point to a directory"}
@@ -81,7 +81,7 @@ func ResolveBuildPaths(contextPath, dockerfile, platform string) (BuildPaths, er
 	}
 	dockerfileInfo, err := os.Stat(absoluteDockerfile)
 	if err != nil {
-		return BuildPaths{}, fmt.Errorf("inspect Dockerfile %q: %w", absoluteDockerfile, err)
+		return BuildPaths{}, &ValidationError{Field: "build.dockerfile", Message: fmt.Sprintf("cannot access %q: %v", absoluteDockerfile, err)}
 	}
 	if !dockerfileInfo.Mode().IsRegular() {
 		return BuildPaths{}, &ValidationError{Field: "build.dockerfile", Message: "must point to a regular file"}
