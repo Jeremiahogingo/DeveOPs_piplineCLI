@@ -64,10 +64,10 @@ func (f *fakeRunner) Run(ctx context.Context, executable string, args []string, 
 
 func newTestRunner() *fakeRunner {
 	return &fakeRunner{
-		path:        "/usr/bin/docker",
-		versionOut:  "28.0.1|28.0.1",
-		buildxOut:   "github.com/docker/buildx v0.20.0",
-		gitOut:      "abcdef0123456789abcdef0123456789abcdef01\n",
+		path:       "/usr/bin/docker",
+		versionOut: "28.0.1|28.0.1",
+		buildxOut:  "github.com/docker/buildx v0.20.0",
+		gitOut:     "abcdef0123456789abcdef0123456789abcdef01\n",
 	}
 }
 
