@@ -12,14 +12,16 @@ import (
 )
 
 type fakeRunner struct {
-	path       string
-	lookups    []string
-	calls      [][]string
-	runErr     error
-	versionOut string
-	buildxOut  string
-	gitOut     string
-	stderrOut  string
+	path        string
+	lookups     []string
+	calls       [][]string
+	runErr      error
+	buildErr    error
+	lookPathErr error
+	versionOut  string
+	buildxOut   string
+	gitOut      string
+	stderrOut   string
 }
 
 func (f *fakeRunner) LookPath(file string) (string, error) {
@@ -35,6 +37,9 @@ func (f *fakeRunner) LookPath(file string) (string, error) {
 
 func (f *fakeRunner) Run(ctx context.Context, executable string, args []string, stdout, stderr io.Writer) error {
 	f.calls = append(f.calls, append([]string(nil), args...))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if f.runErr != nil {
 		return f.runErr
 	}
@@ -47,7 +52,7 @@ func (f *fakeRunner) Run(ctx context.Context, executable string, args []string, 
 		_, _ = io.WriteString(stdout, f.buildxOut)
 		return nil
 	}
-	if len(args) > 0 && args[0] == "buildx" && len(args) > 1 && args[1] == "build" {
+	if len(args) > 1 && args[0] == "buildx" && args[1] == "build" {
 		return f.buildErr
 	}
 	if len(args) > 0 && args[0] == "-C" {
@@ -59,10 +64,10 @@ func (f *fakeRunner) Run(ctx context.Context, executable string, args []string, 
 
 func newTestRunner() *fakeRunner {
 	return &fakeRunner{
-		path:       "/usr/bin/docker",
-		versionOut: "28.0.1|28.0.1",
-		buildxOut:  "github.com/docker/buildx v0.20.0",
-		gitOut:     "abcdef0123456789abcdef0123456789abcdef01\n",
+		path:        "/usr/bin/docker",
+		versionOut:  "28.0.1|28.0.1",
+		buildxOut:   "github.com/docker/buildx v0.20.0",
+		gitOut:      "abcdef0123456789abcdef0123456789abcdef01\n",
 	}
 }
 
@@ -112,10 +117,8 @@ func TestInspectReportsDaemonFailure(t *testing.T) {
 
 func TestInspectReportsMissingBuildx(t *testing.T) {
 	runner := newTestRunner()
-	runner.buildxOut = ""
-	runner.runErr = nil
-	runnerOverride := &sequenceRunner{fakeRunner: runner, failAt: 2}
-	_, err := NewClient(runnerOverride).Inspect(context.Background())
+	override := &sequenceRunner{fakeRunner: runner, failAt: 2}
+	_, err := NewClient(override).Inspect(context.Background())
 	var toolErr *ToolError
 	if !errors.As(err, &toolErr) || !strings.Contains(err.Error(), "Buildx") {
 		t.Fatalf("Inspect() error = %v, want Buildx ToolError", err)
