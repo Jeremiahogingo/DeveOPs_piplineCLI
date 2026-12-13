@@ -108,6 +108,17 @@ func TestConfigValidateCommand(t *testing.T) {
 	}
 }
 
+func TestConfigValidateMissingFileIsRuntimeFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.yaml")
+	_, err := executeCommand(t, "--config", path, "config", "validate")
+	if err == nil {
+		t.Fatal("config validate expected a missing-file error")
+	}
+	if got := ExitCode(err); got != ExitCodeFailure {
+		t.Fatalf("ExitCode() = %d, want %d", got, ExitCodeFailure)
+	}
+}
+
 func TestConfigValidateRejectsInvalidAndUnknownEnvironment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devops.yaml")
 	if err := os.WriteFile(path, []byte(strings.Replace(validCLIConfig, "us-east-1", "invalid-region", 1)), 0o600); err != nil {
