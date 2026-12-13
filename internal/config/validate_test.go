@@ -46,9 +46,13 @@ environments:
   staging:
     aws:
       region: eu-west-1
+      profile: staging-profile
+    ecr:
+      repository: staging-repo
     ecs:
       cluster: staging-cluster
       service: staging-service
+      container: staging-app
     deployment:
       wait_timeout: 5m
       require_clean_git: false
@@ -62,10 +66,13 @@ environments:
 	if err != nil {
 		t.Fatalf("ResolveEnvironment() error = %v", err)
 	}
-	if resolved.AWS.Region != "eu-west-1" || resolved.AWS.Profile != cfg.AWS.Profile {
+	if resolved.AWS.Region != "eu-west-1" || resolved.AWS.Profile != "staging-profile" {
 		t.Fatalf("AWS override/inheritance incorrect: %+v", resolved.AWS)
 	}
-	if resolved.ECS.Cluster != "staging-cluster" || resolved.ECS.Service != "staging-service" || resolved.ECS.Container != "app" {
+	if resolved.ECR.Repository != "staging-repo" {
+		t.Fatalf("ECR override incorrect: %+v", resolved.ECR)
+	}
+	if resolved.ECS.Cluster != "staging-cluster" || resolved.ECS.Service != "staging-service" || resolved.ECS.Container != "staging-app" {
 		t.Fatalf("ECS override/inheritance incorrect: %+v", resolved.ECS)
 	}
 	if resolved.Deployment.WaitTimeout != "5m" || resolved.Deployment.RequireCleanGit {
@@ -74,7 +81,7 @@ environments:
 	if len(resolved.Environments) != 0 {
 		t.Fatal("resolved config must not retain environment overlays")
 	}
-	if cfg.AWS.Region != "us-east-1" || cfg.Deployment.WaitTimeout != "10m" || !cfg.Deployment.RequireCleanGit {
+	if cfg.AWS.Region != "us-east-1" || cfg.AWS.Profile != "" || cfg.ECR.Repository != "sample-app" || cfg.ECS.Container != "app" || cfg.Deployment.WaitTimeout != "10m" || !cfg.Deployment.RequireCleanGit {
 		t.Fatal("ResolveEnvironment mutated the base configuration")
 	}
 }
