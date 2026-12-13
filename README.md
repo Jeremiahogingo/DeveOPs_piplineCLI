@@ -4,7 +4,7 @@ A Go-based command-line tool for automating Docker image builds and deployments 
 
 > **Current status: Phase 2 configuration engine.** The CLI includes a reusable Go foundation and a versioned YAML configuration engine with strict parsing, defaults, environment overlays, validation, `devops init`, and `devops config validate`. Docker, ECR, ECS, and deployment automation remain subsequent phases.
 
-## Foundation features
+## Features
 
 - Cobra-based command structure.
 - `devops` and `devops help` help output.
@@ -146,24 +146,32 @@ make clean       # Clear Go build cache
 .
 ├── .github/workflows/ci.yml
 ├── cmd/devops/main.go
-├── docs/architecture.md
+├── docs/
+│   ├── architecture.md
+│   └── configuration.md
+├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
 │   └── build.sh
 ├── internal/
-│   ├── buildinfo/buildinfo.go
+│   ├── buildinfo/
 │   ├── cli/
+│   │   ├── config.go
+│   │   ├── init.go
 │   │   ├── exitcode.go
-│   │   ├── exitcode_test.go
-│   │   ├── root.go
-│   │   └── root_test.go
+│   │   └── root.go
+│   ├── config/
+│   │   ├── errors.go
+│   │   ├── example.go
+│   │   ├── loader.go
+│   │   ├── types.go
+│   │   └── validate.go
 │   └── logging/
-│       ├── logger.go
-│       └── logger_test.go
 ├── .gitignore
 ├── CONTRIBUTING.md
 ├── Makefile
 ├── go.mod
+├── go.sum
 └── README.md
 ```
 
