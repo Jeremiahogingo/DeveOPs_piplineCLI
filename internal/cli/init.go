@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/spf13/cobra"
