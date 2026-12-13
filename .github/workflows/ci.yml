@@ -30,7 +30,7 @@ jobs:
 
       - name: Verify formatting
         run: |
-          diff="$(gofmt -d ./cmd ./internal)"
+          diff="$(gofmt -d ./cmd ./internal || true)"
           if [ -n "$diff" ]; then
             echo "gofmt reported these required changes:"
             printf '%s\n' "$diff"
