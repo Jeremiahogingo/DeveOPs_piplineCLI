@@ -27,6 +27,7 @@ build:
   dockerfile: Dockerfile
   target: runtime
   platform: linux/amd64
+  timeout: 30m
 
 aws:
   region: us-east-1
@@ -67,6 +68,7 @@ base value of `true`.
 - All required base fields and all effective environments are validated.
 - Build context and Dockerfile paths are configuration values; their filesystem
   existence is checked by the Docker build phase, not by static config parsing.
+- The build timeout defaults to 30 minutes and can be overridden per invocation with `devops build --timeout`.
 - The AWS profile is optional. Credentials and secrets must come from the AWS
   SDK credential chain, never from this YAML file.
 
