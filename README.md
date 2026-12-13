@@ -72,7 +72,7 @@ go run ./cmd/devops --config ./deploy/devops.yaml init
 go run ./cmd/devops --config ./deploy/devops.yaml init --force
 ```
 
-See [docs/configuration.md](docs/configuration.md) and [examples/devops.yaml](examples/devops.yaml) for the schema and inheritance rules.
+See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), and [examples/devops.yaml](examples/devops.yaml) for configuration and Docker usage details.
 
 ## Docker build examples
 
@@ -175,7 +175,8 @@ make clean       # Clear Go build cache
 ├── cmd/devops/main.go
 ├── docs/
 │   ├── architecture.md
-│   └── configuration.md
+│   ├── configuration.md
+│   └── docker.md
 ├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
@@ -184,7 +185,10 @@ make clean       # Clear Go build cache
 │   ├── buildinfo/
 │   ├── docker/
 │   │   ├── runner.go
+│   │   ├── runner_test.go
+│   │   ├── errors.go
 │   │   ├── client.go
+│   │   ├── client_test.go
 │   │   └── build.go
 │   ├── cli/
 │   │   ├── config.go
