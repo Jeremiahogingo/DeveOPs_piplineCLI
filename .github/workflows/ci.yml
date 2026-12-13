@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [main, master, 'foundation/**']
+    branches: [main, master, 'foundation/**', 'feature/**']
   pull_request:
   workflow_dispatch:
 
