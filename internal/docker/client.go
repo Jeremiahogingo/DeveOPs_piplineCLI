@@ -127,11 +127,11 @@ func (c *Client) Build(ctx context.Context, options BuildOptions, stdout, stderr
 	}
 
 	return BuildResult{
-		Image:        options.Image,
-		Tag:          options.Tag,
-		Reference:    options.Image + ":" + options.Tag,
-		Context:      paths.Context,
-		Dockerfile:   paths.Dockerfile,
-		Platform:     options.Platform,
+		Image:      options.Image,
+		Tag:        options.Tag,
+		Reference:  options.Image + ":" + options.Tag,
+		Context:    paths.Context,
+		Dockerfile: paths.Dockerfile,
+		Platform:   options.Platform,
 	}, nil
 }
