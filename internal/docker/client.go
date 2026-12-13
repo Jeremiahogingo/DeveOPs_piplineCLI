@@ -46,6 +46,9 @@ func (c *Client) Inspect(ctx context.Context) (Environment, error) {
 
 	var versionOut, versionErr bytes.Buffer
 	if err := c.runner.Run(ctx, path, []string{"version", "--format", "{{.Client.Version}}|{{.Server.Version}}"}, &versionOut, &versionErr); err != nil {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return Environment{}, contextErr
+		}
 		message := strings.TrimSpace(versionErr.String())
 		if message == "" {
 			message = "Docker daemon is unavailable; start Docker Desktop or the Docker Engine service"
@@ -60,6 +63,9 @@ func (c *Client) Inspect(ctx context.Context) (Environment, error) {
 
 	var buildxOut, buildxErr bytes.Buffer
 	if err := c.runner.Run(ctx, path, []string{"buildx", "version"}, &buildxOut, &buildxErr); err != nil {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return Environment{}, contextErr
+		}
 		message := strings.TrimSpace(buildxErr.String())
 		if message == "" {
 			message = "install or enable the Docker Buildx plugin"
