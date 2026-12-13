@@ -7,76 +7,13 @@ import (
 	"time"
 )
 
-var projectNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var repositoryPattern = regexp.MustCompile(`^[a-z0-9]+(?:[._/-][a-z0-9]+)*package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var resourcePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var regionPattern = regexp.MustCompile(`^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var profilePattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]+package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var platformPattern = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_.-]+)?package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
-var environmentPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}package config
-
-import (
-	"fmt"
-	"regexp"
-	"sort"
-	"time"
-)
-
-)
+var projectNamePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+var repositoryPattern = regexp.MustCompile("^[a-z0-9]+(?:[._/-][a-z0-9]+)*$")
+var resourcePattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
+var regionPattern = regexp.MustCompile("^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$")
+var profilePattern = regexp.MustCompile("^[A-Za-z0-9_.@-]+$")
+var platformPattern = regexp.MustCompile("^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_.-]+)?$")
+var environmentPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
 // Validate checks the base configuration and every named environment after
 // inheritance has been applied. It collects issues rather than failing fast.
