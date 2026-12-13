@@ -7,9 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
-
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
 	"github.com/spf13/cobra"
 )
