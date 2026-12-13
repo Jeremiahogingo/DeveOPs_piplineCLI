@@ -126,7 +126,7 @@ func TestEnvironmentNamesAreValidated(t *testing.T) {
 }
 
 func TestValidateRejectsInvalidBuildTimeout(t *testing.T) {
-	data := validYAML + "build:\\n  timeout: 0s\\n"
+	data := validYAML + "build:\n  timeout: 0s\n"
 	_, err := Parse(strings.NewReader(data))
 	if err == nil {
 		t.Fatal("Parse() expected invalid build timeout error")
