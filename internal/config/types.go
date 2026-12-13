@@ -63,9 +63,9 @@ type DeploymentConfig struct {
 // EnvironmentConfig contains optional environment-specific overrides.
 // Empty strings inherit values from the top-level configuration.
 type EnvironmentConfig struct {
-	AWS        AWSConfig                    `yaml:"aws,omitempty"`
-	ECR        ECRConfig                    `yaml:"ecr,omitempty"`
-	ECS        ECSConfig                    `yaml:"ecs,omitempty"`
+	AWS        AWSConfig                   `yaml:"aws,omitempty"`
+	ECR        ECRConfig                   `yaml:"ecr,omitempty"`
+	ECS        ECSConfig                   `yaml:"ecs,omitempty"`
 	Deployment EnvironmentDeploymentConfig `yaml:"deployment,omitempty"`
 }
 
@@ -110,7 +110,7 @@ func (c Config) ResolveEnvironment(name string) (Config, error) {
 	override, ok := resolved.Environments[name]
 	if !ok {
 		return Config{}, &ValidationError{Issues: []ValidationIssue{{
-			Field: "environment",
+			Field:   "environment",
 			Message: "unknown environment " + name,
 		}}}
 	}
