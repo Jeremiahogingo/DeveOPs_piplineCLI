@@ -36,7 +36,7 @@ func (c Config) Validate() error {
 	for _, name := range names {
 		if !environmentPattern.MatchString(name) {
 			issues = append(issues, ValidationIssue{
-				Field: "environments." + name,
+				Field:   "environments." + name,
 				Message: "must start with a lowercase letter and contain only lowercase letters, digits, hyphens, or underscores",
 			})
 		}
