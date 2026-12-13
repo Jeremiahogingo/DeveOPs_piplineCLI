@@ -42,6 +42,9 @@ func (ExecRunner) Run(ctx context.Context, executable string, args []string, std
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return contextErr
+		}
 		return &CommandError{Executable: executable, Args: append([]string(nil), args...), Err: err}
 	}
 	return nil
