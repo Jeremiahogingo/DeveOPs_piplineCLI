@@ -1,0 +1,73 @@
+# Project configuration
+
+The CLI reads a versioned YAML file named `devops.yaml` by default. Use
+`--config path/to/file.yaml` to select another file.
+
+## Create and validate
+
+```sh
+devops init
+devops config validate
+devops config validate --env staging
+```
+
+Use `devops init --force` only when you intend to replace an existing file.
+The initializer refuses to overwrite an existing configuration by default.
+
+## Schema
+
+```yaml
+version: 1
+
+project:
+  name: my-app
+
+build:
+  context: .
+  dockerfile: Dockerfile
+  target: runtime
+  platform: linux/amd64
+
+aws:
+  region: us-east-1
+  profile: default # optional
+
+ecr:
+  repository: my-app
+
+ecs:
+  cluster: my-app-cluster
+  service: my-app-service
+  container: app
+
+deployment:
+  wait_timeout: 10m
+  require_clean_git: false
+
+environments:
+  staging:
+    aws:
+      region: eu-west-1
+    ecs:
+      cluster: my-app-staging
+      service: my-app-staging
+```
+
+The top-level values form the base configuration. Environment entries override
+only the fields they specify; blank or omitted values inherit from the base.
+Boolean overrides are explicit, so `require_clean_git: false` can override a
+base value of `true`.
+
+## Validation behavior
+
+- The schema version must match the CLI's supported version.
+- Unknown YAML fields, duplicate keys, malformed YAML, and multiple YAML
+  documents are rejected.
+- Configuration input is limited to 1 MiB.
+- All required base fields and all effective environments are validated.
+- Build context and Dockerfile paths are configuration values; their filesystem
+  existence is checked by the Docker build phase, not by static config parsing.
+- The AWS profile is optional. Credentials and secrets must come from the AWS
+  SDK credential chain, never from this YAML file.
+
+See [examples/devops.yaml](../examples/devops.yaml) for a complete starter file.

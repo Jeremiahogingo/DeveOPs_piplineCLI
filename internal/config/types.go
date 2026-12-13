@@ -1,0 +1,124 @@
+// Package config defines, loads, and validates project deployment configuration.
+package config
+
+const (
+	// CurrentVersion is the supported configuration schema version.
+	CurrentVersion = 1
+	// DefaultFileName is the configuration file created by devops init.
+	DefaultFileName = "devops.yaml"
+	// MaxFileSize limits configuration input to keep parsing bounded.
+	MaxFileSize = 1 << 20
+)
+
+// Config is the complete, versioned project configuration.
+type Config struct {
+	Version      int                          `yaml:"version"`
+	Project      ProjectConfig                `yaml:"project"`
+	Build        BuildConfig                  `yaml:"build"`
+	AWS          AWSConfig                    `yaml:"aws"`
+	ECR          ECRConfig                    `yaml:"ecr"`
+	ECS          ECSConfig                    `yaml:"ecs"`
+	Deployment   DeploymentConfig             `yaml:"deployment"`
+	Environments map[string]EnvironmentConfig `yaml:"environments,omitempty"`
+}
+
+// ProjectConfig identifies the application being built and deployed.
+type ProjectConfig struct {
+	Name string `yaml:"name"`
+}
+
+// BuildConfig describes local container build inputs.
+type BuildConfig struct {
+	Context    string `yaml:"context"`
+	Dockerfile string `yaml:"dockerfile"`
+	Target     string `yaml:"target,omitempty"`
+	Platform   string `yaml:"platform"`
+}
+
+// AWSConfig selects the AWS region and optional shared-config profile.
+// Credentials are intentionally not stored in this configuration.
+type AWSConfig struct {
+	Region  string `yaml:"region"`
+	Profile string `yaml:"profile,omitempty"`
+}
+
+// ECRConfig identifies the destination image repository.
+type ECRConfig struct {
+	Repository string `yaml:"repository"`
+}
+
+// ECSConfig identifies the target ECS resources by name.
+type ECSConfig struct {
+	Cluster   string `yaml:"cluster"`
+	Service   string `yaml:"service"`
+	Container string `yaml:"container"`
+}
+
+// DeploymentConfig contains defaults shared by deployment environments.
+type DeploymentConfig struct {
+	WaitTimeout     string `yaml:"wait_timeout"`
+	RequireCleanGit bool   `yaml:"require_clean_git"`
+}
+
+// EnvironmentConfig contains optional environment-specific overrides.
+// Empty strings inherit values from the top-level configuration.
+type EnvironmentConfig struct {
+	AWS        AWSConfig                    `yaml:"aws,omitempty"`
+	ECR        ECRConfig                    `yaml:"ecr,omitempty"`
+	ECS        ECSConfig                    `yaml:"ecs,omitempty"`
+	Deployment EnvironmentDeploymentConfig `yaml:"deployment,omitempty"`
+}
+
+// EnvironmentDeploymentConfig uses a pointer for the boolean so an explicit
+// false can override a true value inherited from the base deployment config.
+type EnvironmentDeploymentConfig struct {
+	WaitTimeout     string `yaml:"wait_timeout,omitempty"`
+	RequireCleanGit *bool  `yaml:"require_clean_git,omitempty"`
+}
+
+// WithDefaults returns a copy with documented defaults applied. It never
+// mutates the caller's Config value.
+func (c Config) WithDefaults() Config {
+	if c.Build.Context == "" {
+		c.Build.Context = "."
+	}
+	if c.Build.Dockerfile == "" {
+		c.Build.Dockerfile = "Dockerfile"
+	}
+	if c.Build.Platform == "" {
+		c.Build.Platform = "linux/amd64"
+	}
+	if c.Deployment.WaitTimeout == "" {
+		c.Deployment.WaitTimeout = "10m"
+	}
+	return c
+}
+
+// ResolveEnvironment returns an effective configuration copy. Overrides are
+// applied to a copy, leaving the original config reusable for other
+// environments and safe for concurrent read-only use.
+func (c Config) ResolveEnvironment(name string) (Config, error) {
+	resolved := c.WithDefaults()
+	if err := resolved.Validate(); err != nil {
+		return Config{}, err
+	}
+	if name == "" {
+		resolved.Environments = nil
+		return resolved, nil
+	}
+
+	override, ok := resolved.Environments[name]
+	if !ok {
+		return Config{}, &ValidationError{Issues: []ValidationIssue{{
+			Field: "environment",
+			Message: "unknown environment " + name,
+		}}}
+	}
+
+	resolved = applyEnvironment(resolved, override)
+	resolved.Environments = nil
+	if err := resolved.validateEffective(); err != nil {
+		return Config{}, err
+	}
+	return resolved, nil
+}

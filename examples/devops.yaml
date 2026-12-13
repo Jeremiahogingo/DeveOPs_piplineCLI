@@ -1,0 +1,36 @@
+version: 1
+
+project:
+  name: my-app
+
+build:
+  context: .
+  dockerfile: Dockerfile
+  platform: linux/amd64
+
+aws:
+  region: us-east-1
+  # profile is optional; the AWS SDK credential chain is used by default.
+  # profile: default
+
+ecr:
+  repository: my-app
+
+ecs:
+  cluster: my-app-cluster
+  service: my-app-service
+  container: app
+
+deployment:
+  wait_timeout: 10m
+  require_clean_git: false
+
+environments:
+  staging:
+    ecs:
+      cluster: my-app-staging
+      service: my-app-staging
+  production:
+    ecs:
+      cluster: my-app-production
+      service: my-app-production
