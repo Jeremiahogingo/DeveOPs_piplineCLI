@@ -42,6 +42,12 @@ func TestWriteExampleProtectsExistingFile(t *testing.T) {
 	}
 }
 
+func TestWriteExampleRejectsEmptyPath(t *testing.T) {
+	if err := WriteExample("  ", false); err == nil {
+		t.Fatal("WriteExample() expected an empty-path error")
+	}
+}
+
 func TestWriteExampleForceReplacesFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), DefaultFileName)
 	if err := os.WriteFile(path, []byte("invalid"), 0o600); err != nil {
