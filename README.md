@@ -2,9 +2,9 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: foundation release.** This folder contains the runnable Phase 1 foundation: Cobra CLI, build metadata, structured logging, process cancellation, exit-code conventions, tests, build tasks, and GitHub Actions CI. Docker, ECR, ECS, configuration management, and deployment commands are planned phases and are not implemented in this foundation yet.
+> **Current status: Phase 2 configuration engine.** The CLI includes a reusable Go foundation and a versioned YAML configuration engine with strict parsing, defaults, environment overlays, validation, `devops init`, and `devops config validate`. Docker, ECR, ECS, and deployment automation remain subsequent phases.
 
-## Foundation features
+## Features
 
 - Cobra-based command structure.
 - `devops` and `devops help` help output.
@@ -32,6 +32,9 @@ go test ./...
 go run ./cmd/devops --help
 go run ./cmd/devops version
 go run ./cmd/devops --version
+go run ./cmd/devops init
+go run ./cmd/devops config validate
+go run ./cmd/devops config validate --env staging
 ```
 
 ### Windows PowerShell
@@ -44,6 +47,30 @@ go run ./cmd/devops version
 go build -o devops.exe ./cmd/devops
 .\devops.exe version
 ```
+
+## Configuration examples
+
+Create a starter file (existing files are protected):
+
+```bash
+go run ./cmd/devops init
+```
+
+Validate the base configuration and an environment overlay:
+
+```bash
+go run ./cmd/devops config validate
+go run ./cmd/devops config validate --env staging
+```
+
+Select another path or explicitly replace the starter file:
+
+```bash
+go run ./cmd/devops --config ./deploy/devops.yaml init
+go run ./cmd/devops --config ./deploy/devops.yaml init --force
+```
+
+See [docs/configuration.md](docs/configuration.md) and [examples/devops.yaml](examples/devops.yaml) for the schema and inheritance rules.
 
 ## Logging examples
 
@@ -119,31 +146,39 @@ make clean       # Clear Go build cache
 .
 ├── .github/workflows/ci.yml
 ├── cmd/devops/main.go
-├── docs/architecture.md
+├── docs/
+│   ├── architecture.md
+│   └── configuration.md
+├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
 │   └── build.sh
 ├── internal/
-│   ├── buildinfo/buildinfo.go
+│   ├── buildinfo/
 │   ├── cli/
+│   │   ├── config.go
+│   │   ├── init.go
 │   │   ├── exitcode.go
-│   │   ├── exitcode_test.go
-│   │   ├── root.go
-│   │   └── root_test.go
+│   │   └── root.go
+│   ├── config/
+│   │   ├── errors.go
+│   │   ├── example.go
+│   │   ├── loader.go
+│   │   ├── types.go
+│   │   └── validate.go
 │   └── logging/
-│       ├── logger.go
-│       └── logger_test.go
 ├── .gitignore
 ├── CONTRIBUTING.md
 ├── Makefile
 ├── go.mod
+├── go.sum
 └── README.md
 ```
 
-## Planned implementation sequence
+## Implementation sequence
 
-1. **Foundation (included here):** CLI shell, logging, build information, errors, tests, and CI.
-2. **Configuration:** YAML schema, environment selection, validation, and project initialization.
+1. **Foundation:** CLI shell, logging, build information, errors, tests, and CI.
+2. **Configuration (implemented):** strict YAML schema, environment selection, aggregated validation, and project initialization.
 3. **Docker:** preflight checks, Buildx image builds, and immutable image tags.
 4. **Amazon ECR:** AWS credential-chain integration, registry authentication, image push, and digest resolution.
 5. **Amazon ECS:** task definition updates, service deployment, and stabilization monitoring.

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
 	"github.com/spf13/cobra"
 )
@@ -33,11 +34,12 @@ func NewRootCmd(streams Streams) *cobra.Command {
 
 	var logLevel string
 	var logFormat string
+	var configPath string
 
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe foundation currently provides the command framework, build metadata, structured logging and process-level error handling. Deployment commands are added in subsequent implementation phases.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI now includes a reusable, versioned YAML configuration engine with strict parsing, environment overlays, and validation. Docker and AWS deployment capabilities remain subsequent implementation phases.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
@@ -69,8 +71,11 @@ func NewRootCmd(streams Streams) *cobra.Command {
 
 	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", "info", "Log verbosity: debug, info, warn or error")
 	rootCmd.PersistentFlags().StringVar(&logFormat, "log-format", "text", "Log output format: text or json")
+	rootCmd.PersistentFlags().StringVar(&configPath, "config", config.DefaultFileName, "Path to the project configuration file")
 
 	rootCmd.AddCommand(newVersionCmd())
+	rootCmd.AddCommand(newInitCmd(&configPath))
+	rootCmd.AddCommand(newConfigCmd(&configPath))
 	return rootCmd
 }
 
