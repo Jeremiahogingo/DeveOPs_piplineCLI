@@ -36,7 +36,7 @@ jobs:
             printf '%s\n' "$files"
             while IFS= read -r file; do
               echo "--- gofmt diff: $file ---"
-              gofmt -d "$file"
+              gofmt -d "$file" || true
             done <<< "$files"
             exit 1
           fi
