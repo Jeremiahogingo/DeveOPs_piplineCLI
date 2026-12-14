@@ -17,8 +17,8 @@ import (
 const (
 	testRepositoryURI = "123456789012.dkr.ecr.us-east-1.amazonaws.com/sample-app"
 	testRegistryHost  = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
-	testDigest         = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	testPassword       = "test-ecr-password"
+	testDigest        = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	testPassword      = "test-ecr-password"
 )
 
 type fakeAPI struct {
@@ -31,9 +31,9 @@ type fakeAPI struct {
 func newFakeAPI() *fakeAPI {
 	return &fakeAPI{
 		repository: ecrtypes.Repository{
-			RepositoryName:    stringPointer("sample-app"),
-			RepositoryUri:     stringPointer(testRepositoryURI),
-			RegistryId:        stringPointer("123456789012"),
+			RepositoryName:     stringPointer("sample-app"),
+			RepositoryUri:      stringPointer(testRepositoryURI),
+			RegistryId:         stringPointer("123456789012"),
 			ImageTagMutability: ecrtypes.ImageTagMutability("IMMUTABLE"),
 		},
 	}
@@ -66,7 +66,7 @@ func (f *fakeAPI) GetAuthorizationToken(_ context.Context, _ *ecrapi.GetAuthoriz
 
 type fakeAPIError struct{ code string }
 
-func (e fakeAPIError) Error() string    { return e.code }
+func (e fakeAPIError) Error() string     { return e.code }
 func (e fakeAPIError) ErrorCode() string { return e.code }
 
 type fakeDockerRunner struct {

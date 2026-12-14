@@ -79,11 +79,11 @@ func NewAWSClient(ctx context.Context, region, profile string, runner DockerRunn
 
 // Repository describes the ECR destination and its safety settings.
 type Repository struct {
-	Name             string
-	URI              string
-	RegistryID       string
-	TagMutability    string
-	RegistryHost     string
+	Name          string
+	URI           string
+	RegistryID    string
+	TagMutability string
+	RegistryHost  string
 }
 
 // PushOptions identifies a local image and the immutable ECR tag to publish.
