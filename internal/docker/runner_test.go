@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,6 +25,10 @@ func TestExecRunnerHelperProcess(t *testing.T) {
 		case "streams":
 			_, _ = os.Stdout.WriteString("child stdout")
 			_, _ = os.Stderr.WriteString("child stderr")
+			os.Exit(0)
+		case "stdin":
+			data, _ := io.ReadAll(os.Stdin)
+			_, _ = os.Stdout.Write(data)
 			os.Exit(0)
 		case "failure":
 			_, _ = os.Stderr.WriteString("intentional failure")
@@ -71,6 +76,17 @@ func TestExecRunnerCapturesStandardStreams(t *testing.T) {
 	}
 	if stdout.String() != "child stdout" || stderr.String() != "child stderr" {
 		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
+func TestExecRunnerPassesStandardInput(t *testing.T) {
+	executable, args := helperCommand(t, "stdin")
+	var stdout bytes.Buffer
+	if err := (ExecRunner{}).RunWithInput(context.Background(), executable, args, strings.NewReader("stdin payload"), &stdout, nil); err != nil {
+		t.Fatalf("RunWithInput() error = %v", err)
+	}
+	if stdout.String() != "stdin payload" {
+		t.Fatalf("stdout = %q, want stdin payload", stdout.String())
 	}
 }
 

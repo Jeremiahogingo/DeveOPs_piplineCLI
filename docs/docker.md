@@ -64,7 +64,9 @@ termination signals are propagated to the Docker process through Go contexts.
 - The Docker runner is an interface, so tests can verify exact arguments and
   failure behavior without a Docker daemon.
 - A Git-derived local image tag is not a guarantee that a future registry will
-  reject tag overwrites. The ECR phase must configure and verify immutable tags
-  and record the pushed image digest.
-- Image publishing, credentials, ECR authentication, multi-platform publishing,
-  and ECS deployment are intentionally outside this phase.
+  reject tag overwrites. The separate ECR publish workflow verifies strict
+  immutable tags and records the pushed image digest.
+- Image publishing is handled separately by `devops publish`; it consumes the
+  local image created by this command. See [ecr.md](ecr.md).
+- Multi-platform registry publishing and ECS deployment remain outside this
+  command.

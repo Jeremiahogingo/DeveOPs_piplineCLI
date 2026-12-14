@@ -20,6 +20,7 @@ type dockerCommandRunner struct {
 	gitRevision string
 	lookPathErr error
 	buildErr    error
+	stdin       string
 }
 
 func (r *dockerCommandRunner) LookPath(file string) (string, error) {
@@ -57,6 +58,19 @@ func (r *dockerCommandRunner) Run(ctx context.Context, executable string, args [
 		_, _ = io.WriteString(stdout, r.gitRevision)
 		return nil
 	}
+	return nil
+}
+
+func (r *dockerCommandRunner) RunWithInput(ctx context.Context, executable string, args []string, input io.Reader, stdout, stderr io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(input)
+	if err != nil {
+		return err
+	}
+	r.stdin = string(data)
+	r.calls = append(r.calls, append([]string(nil), args...))
 	return nil
 }
 

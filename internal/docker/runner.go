@@ -27,7 +27,17 @@ func (ExecRunner) LookPath(file string) (string, error) {
 	return path, nil
 }
 
-func (ExecRunner) Run(ctx context.Context, executable string, args []string, stdout, stderr io.Writer) error {
+func (r ExecRunner) Run(ctx context.Context, executable string, args []string, stdout, stderr io.Writer) error {
+	return r.run(ctx, executable, args, nil, stdout, stderr)
+}
+
+// RunWithInput supplies standard input to a child process. It is used for
+// password-stdin authentication so credentials never appear in process args.
+func (r ExecRunner) RunWithInput(ctx context.Context, executable string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return r.run(ctx, executable, args, stdin, stdout, stderr)
+}
+
+func (ExecRunner) run(ctx context.Context, executable string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if ctx == nil {
 		return errors.New("command context must not be nil")
 	}
@@ -39,6 +49,7 @@ func (ExecRunner) Run(ctx context.Context, executable string, args []string, std
 	}
 
 	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
