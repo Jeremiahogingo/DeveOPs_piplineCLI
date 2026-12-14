@@ -79,6 +79,14 @@ func validateEffective(c Config, prefix string) []ValidationIssue {
 	if c.Build.Platform != "" && !platformPattern.MatchString(c.Build.Platform) {
 		add("build.platform", "must use the os/architecture[/variant] format")
 	}
+	if c.Build.Timeout != "" {
+		timeout, err := time.ParseDuration(c.Build.Timeout)
+		if err != nil {
+			add("build.timeout", "must be a valid Go duration such as 30s, 5m, or 30m")
+		} else if timeout <= 0 {
+			add("build.timeout", "must be greater than zero")
+		}
+	}
 
 	require("aws.region", c.AWS.Region)
 	if c.AWS.Region != "" && !regionPattern.MatchString(c.AWS.Region) {

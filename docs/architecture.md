@@ -2,7 +2,8 @@
 
 The repository is organized around small packages with explicit ownership.
 Cobra handlers remain thin adapters: configuration loading, validation and
-initialization live in `internal/config`, not in command callbacks.
+initialization live in `internal/config`; Docker process execution lives in
+`internal/docker`.
 
 ## Current command flow
 
@@ -22,7 +23,16 @@ cmd/devops/main.go
               |
               +--> config validate
               |      +--> config.Load
-              |      +--> Config.ResolveEnvironment (optional --env)
+              |      +--> Config.ResolveEnvironment
+              |
+              +--> doctor
+              |      +--> docker.ResolveBuildPaths
+              |      +--> docker.Client.Inspect
+              |
+              +--> build
+              |      +--> config.Load / environment resolution
+              |      +--> docker.ResolveGitTag
+              |      +--> docker.Client.Build
               |
               +--> version
 ```
@@ -30,10 +40,12 @@ cmd/devops/main.go
 ## Package responsibilities
 
 - `cmd/devops`: process entry point, signal handling and process exit.
-- `internal/cli`: Cobra command tree, command streams and exit-code conventions.
+- `internal/cli`: Cobra command tree, command streams, dependency wiring and exit-code conventions.
 - `internal/config`: versioned configuration types, strict YAML parsing,
   defaults, aggregated validation, environment resolution and starter-file
   generation.
+- `internal/docker`: replaceable command runner, Docker/daemon/Buildx
+  inspection, build path validation, revision tag resolution and Buildx builds.
 - `internal/logging`: structured text/JSON logging based on Go's `log/slog`.
 - `internal/buildinfo`: version, commit and build-date metadata.
 
@@ -58,6 +70,28 @@ pointer-backed boolean overrides distinguish an omitted value from explicit
 No credentials or secret values belong in `devops.yaml`. AWS credentials will
 be resolved by the SDK credential chain in the AWS integration phase.
 
+## Docker integration design
+
+Docker commands are executed through the `CommandRunner` interface. The
+production implementation uses `exec.CommandContext`; tests substitute a
+fake runner to assert command arguments, outputs, errors and cancellation
+without requiring Docker to be installed or a daemon to be running.
+
+The preflight checks Docker client and daemon versions and verifies Buildx.
+Build context and Dockerfile paths are normalized and checked before launching
+Buildx. Image names are derived from project names and normalized to lowercase.
+By default, tags use `git-<12-character-commit>`; an explicit `--tag` supports
+builds outside a Git checkout.
+
+Builds use `docker buildx build --load` for the configured single platform and
+a dedicated build timeout. This loads the resulting image into the local
+Docker image store. It does not publish to a registry.
+
+A Git-derived local tag is traceable but is not an immutability guarantee.
+The ECR phase must enable and verify immutable registry tags and capture the
+published image digest. Multi-platform publishing also belongs to the registry
+workflow rather than this local-build command.
+
 ## Command behavior
 
 - `devops` displays help.
@@ -67,6 +101,8 @@ be resolved by the SDK credential chain in the AWS integration phase.
 - `devops config validate` validates the selected configuration file.
 - `devops config validate --env staging` validates and resolves a named
   environment.
+- `devops doctor` verifies Docker, Buildx, and configured local build inputs.
+- `devops build` builds a local image using the configured Buildx options.
 - `--config path/to/file.yaml` selects a non-default configuration file.
 - `--log-level` accepts `debug`, `info`, `warn` or `error`.
 - `--log-format` accepts `text` or `json`.
@@ -77,12 +113,12 @@ be resolved by the SDK credential chain in the AWS integration phase.
 | ---: | --- |
 | 0 | Success |
 | 1 | Runtime or unexpected failure |
-| 2 | Invalid command usage or invalid project configuration |
+| 2 | Invalid command usage or project configuration |
 | 130 | Context cancellation / interrupt |
 
 ## Next implementation boundary
 
-The next phase can add Docker preflight and Buildx integration. Docker-specific
-filesystem checks (for example, whether the configured Dockerfile exists) belong
-in that phase, not in the static YAML parser. ECR and ECS clients should remain
-separate packages introduced only when their respective phases begin.
+The next phase should add Amazon ECR integration: AWS credential-chain
+configuration, registry authentication, image upload, tag immutability checks,
+and digest resolution. Docker build logic should remain independent of AWS
+clients.

@@ -33,6 +33,7 @@ type BuildConfig struct {
 	Dockerfile string `yaml:"dockerfile"`
 	Target     string `yaml:"target,omitempty"`
 	Platform   string `yaml:"platform"`
+	Timeout    string `yaml:"timeout,omitempty"`
 }
 
 // AWSConfig selects the AWS region and optional shared-config profile.
@@ -87,6 +88,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.Build.Platform == "" {
 		c.Build.Platform = "linux/amd64"
+	}
+	if c.Build.Timeout == "" {
+		c.Build.Timeout = "30m"
 	}
 	if c.Deployment.WaitTimeout == "" {
 		c.Deployment.WaitTimeout = "10m"

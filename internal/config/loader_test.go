@@ -25,7 +25,7 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
-	if cfg.Build.Context != "." || cfg.Build.Dockerfile != "Dockerfile" || cfg.Build.Platform != "linux/amd64" {
+	if cfg.Build.Context != "." || cfg.Build.Dockerfile != "Dockerfile" || cfg.Build.Platform != "linux/amd64" || cfg.Build.Timeout != "30m" {
 		t.Fatalf("unexpected build defaults: %+v", cfg.Build)
 	}
 	if cfg.Deployment.WaitTimeout != "10m" {

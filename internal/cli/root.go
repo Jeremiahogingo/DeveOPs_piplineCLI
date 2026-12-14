@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
 	"github.com/spf13/cobra"
 )
@@ -20,8 +21,22 @@ type Streams struct {
 	Err io.Writer
 }
 
+// Dependencies contains replaceable integrations used by command handlers.
+type Dependencies struct {
+	DockerRunner docker.CommandRunner
+}
+
 // NewRootCmd constructs the root command and its global flags.
 func NewRootCmd(streams Streams) *cobra.Command {
+	return NewRootCmdWithDependencies(streams, Dependencies{})
+}
+
+// NewRootCmdWithDependencies supports deterministic tests and controlled
+// integration wiring without changing the public command behavior.
+func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cobra.Command {
+	if dependencies.DockerRunner == nil {
+		dependencies.DockerRunner = docker.ExecRunner{}
+	}
 	if streams.In == nil {
 		streams.In = os.Stdin
 	}
@@ -39,7 +54,7 @@ func NewRootCmd(streams Streams) *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI now includes a reusable, versioned YAML configuration engine with strict parsing, environment overlays, and validation. Docker and AWS deployment capabilities remain subsequent implementation phases.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, and Git-revision-based image tags. ECR publishing and ECS deployment are added in later phases.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
@@ -76,6 +91,8 @@ func NewRootCmd(streams Streams) *cobra.Command {
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newInitCmd(&configPath))
 	rootCmd.AddCommand(newConfigCmd(&configPath))
+	rootCmd.AddCommand(newDoctorCmd(&configPath, dependencies.DockerRunner))
+	rootCmd.AddCommand(newBuildCmd(&configPath, dependencies.DockerRunner))
 	return rootCmd
 }
 

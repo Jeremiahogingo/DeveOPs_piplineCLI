@@ -16,6 +16,7 @@ const exampleYAML = "version: 1\n" +
 	"  context: .\n" +
 	"  dockerfile: Dockerfile\n" +
 	"  platform: linux/amd64\n" +
+	"  timeout: 30m\n" +
 	"\n" +
 	"aws:\n" +
 	"  region: us-east-1\n" +

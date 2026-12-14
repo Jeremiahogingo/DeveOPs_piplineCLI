@@ -2,7 +2,7 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: Phase 2 configuration engine.** The CLI includes a reusable Go foundation and a versioned YAML configuration engine with strict parsing, defaults, environment overlays, validation, `devops init`, and `devops config validate`. Docker, ECR, ECS, and deployment automation remain subsequent phases.
+> **Current status: Phase 3 Docker integration.** The CLI includes the reusable Go foundation, strict versioned YAML configuration, environment validation, Docker/Buildx preflight, and local image builds with Git-revision-based tags. ECR publishing and ECS deployment remain subsequent phases.
 
 ## Features
 
@@ -35,6 +35,8 @@ go run ./cmd/devops --version
 go run ./cmd/devops init
 go run ./cmd/devops config validate
 go run ./cmd/devops config validate --env staging
+go run ./cmd/devops doctor
+go run ./cmd/devops build
 ```
 
 ### Windows PowerShell
@@ -70,7 +72,32 @@ go run ./cmd/devops --config ./deploy/devops.yaml init
 go run ./cmd/devops --config ./deploy/devops.yaml init --force
 ```
 
-See [docs/configuration.md](docs/configuration.md) and [examples/devops.yaml](examples/devops.yaml) for the schema and inheritance rules.
+See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), and [examples/devops.yaml](examples/devops.yaml) for configuration and Docker usage details.
+
+## Docker build examples
+
+Check Docker, the daemon, Buildx, and the configured build inputs:
+
+```bash
+go run ./cmd/devops doctor
+```
+
+Build and load the configured image into the local Docker image store. In a Git
+checkout, the default tag is derived from the current commit:
+
+```bash
+go run ./cmd/devops build
+```
+
+Provide a tag explicitly when building outside Git, disable cached layers, or
+override the configured build timeout:
+
+```bash
+go run ./cmd/devops build --tag local-test --no-cache --timeout 45m
+```
+
+The command uses the configured Dockerfile, context, target and platform. It
+does not push to ECR; registry publishing is a later phase.
 
 ## Logging examples
 
@@ -148,16 +175,26 @@ make clean       # Clear Go build cache
 ├── cmd/devops/main.go
 ├── docs/
 │   ├── architecture.md
-│   └── configuration.md
+│   ├── configuration.md
+│   └── docker.md
 ├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
 │   └── build.sh
 ├── internal/
 │   ├── buildinfo/
+│   ├── docker/
+│   │   ├── runner.go
+│   │   ├── runner_test.go
+│   │   ├── errors.go
+│   │   ├── client.go
+│   │   ├── client_test.go
+│   │   └── build.go
 │   ├── cli/
 │   │   ├── config.go
 │   │   ├── init.go
+│   │   ├── build.go
+│   │   ├── doctor.go
 │   │   ├── exitcode.go
 │   │   └── root.go
 │   ├── config/
@@ -179,7 +216,7 @@ make clean       # Clear Go build cache
 
 1. **Foundation:** CLI shell, logging, build information, errors, tests, and CI.
 2. **Configuration (implemented):** strict YAML schema, environment selection, aggregated validation, and project initialization.
-3. **Docker:** preflight checks, Buildx image builds, and immutable image tags.
+3. **Docker (implemented):** Docker/Buildx preflight, local Buildx image builds, and Git-revision-based image tags.
 4. **Amazon ECR:** AWS credential-chain integration, registry authentication, image push, and digest resolution.
 5. **Amazon ECS:** task definition updates, service deployment, and stabilization monitoring.
 6. **Reliability:** deployment history, explicit rollback, dry-run support, and production safeguards.

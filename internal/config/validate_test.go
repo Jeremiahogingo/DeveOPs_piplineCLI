@@ -124,3 +124,14 @@ func TestEnvironmentNamesAreValidated(t *testing.T) {
 		t.Fatalf("Parse() error = %v, want invalid environment name", err)
 	}
 }
+
+func TestValidateRejectsInvalidBuildTimeout(t *testing.T) {
+	data := validYAML + "build:\n  timeout: 0s\n"
+	_, err := Parse(strings.NewReader(data))
+	if err == nil {
+		t.Fatal("Parse() expected invalid build timeout error")
+	}
+	if !strings.Contains(err.Error(), "build.timeout") {
+		t.Fatalf("error does not identify build.timeout: %v", err)
+	}
+}
