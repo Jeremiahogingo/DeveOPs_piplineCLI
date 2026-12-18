@@ -231,7 +231,6 @@ func flatten(calls [][]string) []string {
 
 func stringPointer(value string) *string { return &value }
 
-
 func TestResolveImageReturnsDigestPinnedReference(t *testing.T) {
 	api := newFakeAPI()
 	api.imageExists = true

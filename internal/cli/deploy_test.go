@@ -16,13 +16,13 @@ import (
 )
 
 const (
-	deployTestTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:1"
+	deployTestTaskDefinition    = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:1"
 	deployTestNewTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:2"
 )
 
 type deployCommandECSAPI struct {
-	serviceCalls int
-	updatedARN   string
+	serviceCalls  int
+	updatedARN    string
 	registerInput *ecsapi.RegisterTaskDefinitionInput
 	updateInput   *ecsapi.UpdateServiceInput
 }
@@ -103,7 +103,7 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
 		Dependencies{
-			DockerRunner: runner,
+			DockerRunner:     runner,
 			ECRClientFactory: ecrFactory,
 			ECSClientFactory: ecsFactory,
 		},

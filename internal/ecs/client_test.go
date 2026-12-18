@@ -12,24 +12,24 @@ import (
 )
 
 const (
-	testCluster = "sample-cluster"
-	testService = "sample-service"
-	testContainer = "app"
-	testImage = "123456789012.dkr.ecr.us-east-1.amazonaws.com/sample-app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	testCluster       = "sample-cluster"
+	testService       = "sample-service"
+	testContainer     = "app"
+	testImage         = "123456789012.dkr.ecr.us-east-1.amazonaws.com/sample-app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	oldTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:1"
 	newTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:2"
 )
 
 type fakeECSAPI struct {
-	serviceCalls int
-	service      ecstypes.Service
+	serviceCalls   int
+	service        ecstypes.Service
 	taskDefinition ecstypes.TaskDefinition
-	tags         []ecstypes.Tag
-	registerInput *ecsapi.RegisterTaskDefinitionInput
-	updateInput   *ecsapi.UpdateServiceInput
-	updatedARN    string
-	failRollout   bool
-	keepPending   bool
+	tags           []ecstypes.Tag
+	registerInput  *ecsapi.RegisterTaskDefinitionInput
+	updateInput    *ecsapi.UpdateServiceInput
+	updatedARN     string
+	failRollout    bool
+	keepPending    bool
 }
 
 func newFakeECSAPI() *fakeECSAPI {
@@ -39,12 +39,12 @@ func newFakeECSAPI() *fakeECSAPI {
 	controller := ecstypes.DeploymentController{Type: ecstypes.DeploymentControllerType("ECS")}
 	return &fakeECSAPI{
 		service: ecstypes.Service{
-			Status:              &active,
-			TaskDefinition:      &old,
+			Status:               &active,
+			TaskDefinition:       &old,
 			DeploymentController: &controller,
-			SchedulingStrategy:  ecstypes.SchedulingStrategy("REPLICA"),
-			DesiredCount:        2,
-			RunningCount:        2,
+			SchedulingStrategy:   ecstypes.SchedulingStrategy("REPLICA"),
+			DesiredCount:         2,
+			RunningCount:         2,
 			Deployments: []ecstypes.Deployment{{
 				Status:         &primary,
 				TaskDefinition: &old,
@@ -54,12 +54,12 @@ func newFakeECSAPI() *fakeECSAPI {
 			}},
 		},
 		taskDefinition: ecstypes.TaskDefinition{
-			Family:          stringPointer("sample-app"),
-			Cpu:             stringPointer("512"),
-			Memory:          stringPointer("1024"),
-			NetworkMode:     ecstypes.NetworkMode("awsvpc"),
-			TaskRoleArn:     stringPointer("arn:aws:iam::123456789012:role/app-task"),
-			ExecutionRoleArn: stringPointer("arn:aws:iam::123456789012:role/app-execution"),
+			Family:                  stringPointer("sample-app"),
+			Cpu:                     stringPointer("512"),
+			Memory:                  stringPointer("1024"),
+			NetworkMode:             ecstypes.NetworkMode("awsvpc"),
+			TaskRoleArn:             stringPointer("arn:aws:iam::123456789012:role/app-task"),
+			ExecutionRoleArn:        stringPointer("arn:aws:iam::123456789012:role/app-execution"),
 			RequiresCompatibilities: []ecstypes.Compatibility{ecstypes.Compatibility("FARGATE")},
 			ContainerDefinitions: []ecstypes.ContainerDefinition{
 				{Name: stringPointer("app"), Image: stringPointer("sample-app:old"), Essential: boolPointer(true)},

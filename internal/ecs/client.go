@@ -69,10 +69,10 @@ type DeployOptions struct {
 // DeployResult describes the task-definition revision and service state after
 // ECS reports that the updated service has reached a stable state.
 type DeployResult struct {
-	Cluster               string
-	Service               string
-	Container             string
-	Image                 string
+	Cluster                string
+	Service                string
+	Container              string
+	Image                  string
 	PreviousTaskDefinition string
 	TaskDefinition         string
 	DesiredCount           int32
