@@ -230,3 +230,31 @@ func flatten(calls [][]string) []string {
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestResolveImageReturnsDigestPinnedReference(t *testing.T) {
+	api := newFakeAPI()
+	api.imageExists = true
+	client := NewClient(api, &fakeDockerRunner{})
+
+	image, err := client.ResolveImage(context.Background(), "sample-app", "release-42")
+	if err != nil {
+		t.Fatalf("ResolveImage() error = %v", err)
+	}
+	want := testRepositoryURI + "@" + testDigest
+	if image != want {
+		t.Fatalf("ResolveImage() = %q, want %q", image, want)
+	}
+	if api.imageCalls != 1 {
+		t.Fatalf("DescribeImages calls = %d, want one digest lookup", api.imageCalls)
+	}
+}
+
+func TestResolveImageRejectsMutableRepository(t *testing.T) {
+	api := newFakeAPI()
+	api.repository.ImageTagMutability = ecrtypes.ImageTagMutability("MUTABLE")
+	client := NewClient(api, &fakeDockerRunner{})
+
+	if _, err := client.ResolveImage(context.Background(), "sample-app", "release-42"); err == nil || !strings.Contains(err.Error(), "IMMUTABLE") {
+		t.Fatalf("ResolveImage() error = %v, want immutable repository error", err)
+	}
+}

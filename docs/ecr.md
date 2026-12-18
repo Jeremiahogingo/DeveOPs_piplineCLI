@@ -88,8 +88,8 @@ command.
    directory which is removed when the command exits. The user's normal Docker
    credential configuration is not overwritten or logged out.
 7. After the push, the CLI calls ECR `DescribeImages` and validates the
-   returned SHA-256 digest. The digest reference is suitable for a later ECS
-   task-definition update.
+   returned SHA-256 digest. The digest reference is consumed by `devops deploy` when creating an ECS
+   task-definition revision.
 
 The pre-push existence check is advisory; the repository's ECR immutability
 setting is the authoritative protection against tag overwrite races. A failed
@@ -113,6 +113,10 @@ where AWS supports repository-level resource scoping:
 
 Repository provisioning and tag-mutability changes are intentionally separate
 administrative operations and are not required by the publish command.
+
+The ECS deployment command resolves the tag again immediately before
+registration and uses the returned digest reference in the new task definition.
+See [ecs.md](ecs.md) for its behavior and IAM requirements.
 
 ## Troubleshooting
 

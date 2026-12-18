@@ -1,0 +1,172 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
+	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
+	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
+)
+
+const (
+	deployTestTaskDefinition    = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:1"
+	deployTestNewTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:2"
+)
+
+type deployCommandECSAPI struct {
+	serviceCalls  int
+	updatedARN    string
+	registerInput *ecsapi.RegisterTaskDefinitionInput
+	updateInput   *ecsapi.UpdateServiceInput
+}
+
+func (a *deployCommandECSAPI) DescribeServices(context.Context, *ecsapi.DescribeServicesInput, ...func(*ecsapi.Options)) (*ecsapi.DescribeServicesOutput, error) {
+	a.serviceCalls++
+	active := "ACTIVE"
+	primary := "PRIMARY"
+	taskDefinition := deployTestTaskDefinition
+	deploymentTaskDefinition := taskDefinition
+	if a.updatedARN != "" && a.serviceCalls > 1 {
+		taskDefinition = a.updatedARN
+		deploymentTaskDefinition = a.updatedARN
+	}
+	controller := ecstypes.DeploymentController{Type: ecstypes.DeploymentControllerType("ECS")}
+	service := ecstypes.Service{
+		Status:               &active,
+		TaskDefinition:       &taskDefinition,
+		DeploymentController: &controller,
+		SchedulingStrategy:   ecstypes.SchedulingStrategy("REPLICA"),
+		DesiredCount:         1,
+		RunningCount:         1,
+		Deployments: []ecstypes.Deployment{{
+			Status:         &primary,
+			TaskDefinition: &deploymentTaskDefinition,
+			DesiredCount:   1,
+			RunningCount:   1,
+			RolloutState:   ecstypes.DeploymentRolloutState("COMPLETED"),
+		}},
+	}
+	return &ecsapi.DescribeServicesOutput{Services: []ecstypes.Service{service}}, nil
+}
+
+func (a *deployCommandECSAPI) DescribeTaskDefinition(context.Context, *ecsapi.DescribeTaskDefinitionInput, ...func(*ecsapi.Options)) (*ecsapi.DescribeTaskDefinitionOutput, error) {
+	return &ecsapi.DescribeTaskDefinitionOutput{TaskDefinition: &ecstypes.TaskDefinition{
+		Family: publishString("sample-app"),
+		ContainerDefinitions: []ecstypes.ContainerDefinition{
+			{Name: publishString("app"), Image: publishString("sample-app:old")},
+			{Name: publishString("sidecar"), Image: publishString("metrics:stable")},
+		},
+	}}, nil
+}
+
+func (a *deployCommandECSAPI) RegisterTaskDefinition(_ context.Context, input *ecsapi.RegisterTaskDefinitionInput, _ ...func(*ecsapi.Options)) (*ecsapi.RegisterTaskDefinitionOutput, error) {
+	a.registerInput = input
+	return &ecsapi.RegisterTaskDefinitionOutput{
+		TaskDefinition: &ecstypes.TaskDefinition{TaskDefinitionArn: publishString(deployTestNewTaskDefinition)},
+	}, nil
+}
+
+func (a *deployCommandECSAPI) UpdateService(_ context.Context, input *ecsapi.UpdateServiceInput, _ ...func(*ecsapi.Options)) (*ecsapi.UpdateServiceOutput, error) {
+	a.updateInput = input
+	if input.TaskDefinition != nil {
+		a.updatedARN = *input.TaskDefinition
+	}
+	return &ecsapi.UpdateServiceOutput{}, nil
+}
+
+func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	runner := &dockerCommandRunner{}
+	ecrAPI := &publishTestAPI{tagExists: true}
+	ecsAPI := &deployCommandECSAPI{}
+	ecrFactory := func(_ context.Context, region, profile string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
+		if region != "us-east-1" || profile != "" {
+			t.Fatalf("ECR factory received region=%q profile=%q", region, profile)
+		}
+		return ecr.NewClient(ecrAPI, processRunner), nil
+	}
+	ecsFactory := func(_ context.Context, region, profile string) (*deployecs.Client, error) {
+		if region != "us-east-1" || profile != "" {
+			t.Fatalf("ECS factory received region=%q profile=%q", region, profile)
+		}
+		return deployecs.NewClient(ecsAPI), nil
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd := NewRootCmdWithDependencies(
+		Streams{Out: &stdout, Err: &stderr},
+		Dependencies{
+			DockerRunner:     runner,
+			ECRClientFactory: ecrFactory,
+			ECSClientFactory: ecsFactory,
+		},
+	)
+	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("deploy command error = %v; stderr=%s", err, stderr.String())
+	}
+
+	for _, expected := range []string{
+		"Deployment completed successfully",
+		publishTestRepositoryURI + "@" + publishTestDigest,
+		deployTestNewTaskDefinition,
+		"Tasks: 1/1 running",
+	} {
+		if !strings.Contains(stdout.String(), expected) {
+			t.Errorf("deploy output %q does not contain %q", stdout.String(), expected)
+		}
+	}
+	if ecsAPI.registerInput == nil || ecsAPI.updateInput == nil {
+		t.Fatal("deploy command did not register a task definition and update the ECS service")
+	}
+	if len(ecsAPI.registerInput.ContainerDefinitions) != 2 {
+		t.Fatalf("registered container count = %d, want app and sidecar", len(ecsAPI.registerInput.ContainerDefinitions))
+	}
+	if got := *ecsAPI.registerInput.ContainerDefinitions[0].Image; got != publishTestRepositoryURI+"@"+publishTestDigest {
+		t.Fatalf("registered application image = %q, want digest-pinned ECR image", got)
+	}
+	if got := *ecsAPI.registerInput.ContainerDefinitions[1].Image; got != "metrics:stable" {
+		t.Fatalf("sidecar image was unexpectedly changed: %q", got)
+	}
+}
+
+func TestDeployCommandBlocksDirtyGitWhenConfigured(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := string(data) + "\ndeployment:\n  require_clean_git: true\n"
+	if err := os.WriteFile(configPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &dockerCommandRunner{gitRevision: " M README.md"}
+	var ecrFactoryCalled bool
+	ecrFactory := func(_ context.Context, _, _ string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
+		ecrFactoryCalled = true
+		return ecr.NewClient(&publishTestAPI{tagExists: true}, processRunner), nil
+	}
+	ecsFactory := func(context.Context, string, string) (*deployecs.Client, error) {
+		t.Fatal("ECS factory should not be called for a dirty working tree")
+		return nil, nil
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd := NewRootCmdWithDependencies(
+		Streams{Out: &stdout, Err: &stderr},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+	)
+	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
+	err = cmd.Execute()
+	if err == nil || ExitCode(err) != ExitCodeUsage {
+		t.Fatalf("deploy error = %v, want usage error for dirty working tree", err)
+	}
+	if ecrFactoryCalled {
+		t.Fatal("ECR should not be contacted before the clean Git check passes")
+	}
+}
