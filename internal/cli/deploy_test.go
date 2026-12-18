@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
