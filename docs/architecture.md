@@ -41,6 +41,14 @@ cmd/devops/main.go
               |      +--> temporary Docker config / password-stdin login
               |      +--> docker tag / push / ECR digest lookup
               |
+              +--> deploy
+              |      +--> config.Load / environment resolution
+              |      +--> optional clean Git working-tree check
+              |      +--> ECR tag-to-digest resolution
+              |      +--> ECS service and task-definition inspection
+              |      +--> register copied task-definition revision
+              |      +--> update service and monitor rollout stability
+              |
               +--> version
 ```
 
@@ -55,6 +63,9 @@ cmd/devops/main.go
   inspection, build path validation, revision tag resolution and Buildx builds.
 - `internal/ecr`: AWS SDK credential loading, ECR repository/tag checks, secure
   Docker registry authentication, local image publishing and digest resolution.
+- `internal/ecs`: AWS SDK credential loading, ECS service/task-definition
+  inspection, targeted task-definition revision registration, service updates,
+  and rollout monitoring.
 - `internal/logging`: structured text/JSON logging based on Go's `log/slog`.
 - `internal/buildinfo`: version, commit and build-date metadata.
 
@@ -102,6 +113,28 @@ The ECR publishing workflow verifies strict immutable repository settings and
 captures the resulting image digest. Multi-platform publishing remains a later
 registry extension.
 
+## ECS deployment design
+
+The deployment path first resolves an existing immutable ECR tag to a validated
+SHA-256 digest reference. It inspects the configured ECS service and requires
+an active service using the ECS deployment controller and replica scheduling.
+It describes the service's current task definition, preserves the supported
+registration fields and task-definition tags, replaces only the named container
+image, registers a new revision, and updates the service to that revision.
+
+The service monitor waits until the service points to the new task-definition
+revision, has no pending tasks, has the desired number running, and has one
+primary deployment with a completed rollout state when ECS returns that state.
+A failed rollout or an expired deployment timeout returns an error. The same
+digest already present in the selected container is treated as a no-op after
+the existing service is confirmed stable.
+
+The command does not create clusters or services, change networking, or
+reconfigure task roles. ECS task-definition registration requires
+`iam:PassRole` for the task and execution roles already present in the task
+definition. Automatic rollback orchestration and deployment history remain
+separate reliability work.
+
 ## Command behavior
 
 - `devops` displays help.
@@ -115,6 +148,7 @@ registry extension.
 - `devops build` builds a local image using the configured Buildx options.
 - `devops publish` (alias `devops push`) publishes a local image to an existing immutable ECR repository and reports its digest.
 - `devops doctor --aws` additionally checks AWS credentials, the configured ECR repository, and tag immutability.
+- `devops deploy` deploys an immutable ECR image to the configured ECS service and waits for a stable rollout.
 - `--config path/to/file.yaml` selects a non-default configuration file.
 - `--log-level` accepts `debug`, `info`, `warn` or `error`.
 - `--log-format` accepts `text` or `json`.
@@ -130,7 +164,6 @@ registry extension.
 
 ## Next implementation boundary
 
-The next phase should add Amazon ECS deployment: task-definition image
-updates must use the ECR digest (not a mutable tag), register revisions, update
-services, monitor rollout stability, and report the deployed task definition.
-ECS orchestration should remain independent of the Docker and ECR clients.
+The next phase should focus on deployment reliability: deployment history,
+explicit rollback behavior, dry-run planning, and production safeguards. These
+features should build on the existing digest-pinned ECS deployment boundary.

@@ -74,6 +74,10 @@ base value of `true`.
   SDK credential chain, never from this YAML file.
 - The ECR push timeout defaults to 30 minutes and can be overridden with
   `ecr.push_timeout` or the one-run `devops publish --timeout` flag.
+- The ECS deployment wait timeout defaults to 10 minutes and can be overridden
+  with `deployment.wait_timeout` or the one-run `devops deploy --timeout` flag.
+- When `deployment.require_clean_git` is true, `devops deploy` requires a clean
+  Git working tree before making AWS changes. The default is false.
 - Publishing requires an existing ECR repository configured with `IMMUTABLE`
   image tag mutability; the CLI will not silently change repository settings.
 

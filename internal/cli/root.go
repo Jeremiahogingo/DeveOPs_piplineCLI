@@ -12,6 +12,7 @@ import (
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
+	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
 	"github.com/spf13/cobra"
 )
@@ -27,10 +28,14 @@ type Streams struct {
 // runner, keeping AWS client creation replaceable in command tests.
 type ECRClientFactory func(context.Context, string, string, ecr.DockerRunner) (*ecr.Client, error)
 
+// ECSClientFactory constructs an ECS client with the selected AWS region/profile.
+type ECSClientFactory func(context.Context, string, string) (*deployecs.Client, error)
+
 // Dependencies contains replaceable integrations used by command handlers.
 type Dependencies struct {
 	DockerRunner     docker.CommandRunner
 	ECRClientFactory ECRClientFactory
+	ECSClientFactory ECSClientFactory
 }
 
 // NewRootCmd constructs the root command and its global flags.
@@ -46,6 +51,9 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	}
 	if dependencies.ECRClientFactory == nil {
 		dependencies.ECRClientFactory = ecr.NewAWSClient
+	}
+	if dependencies.ECSClientFactory == nil {
+		dependencies.ECSClientFactory = deployecs.NewAWSClient
 	}
 	if streams.In == nil {
 		streams.In = os.Stdin
@@ -64,7 +72,7 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, immutable Amazon ECR publishing, and image digest resolution. ECS deployment is the next implementation phase.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, immutable Amazon ECR publishing, and image digest resolution. ECS deployment uses digest-pinned images, preserves existing task settings, and waits for service stability.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
@@ -104,6 +112,7 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd.AddCommand(newDoctorCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
 	rootCmd.AddCommand(newBuildCmd(&configPath, dependencies.DockerRunner))
 	rootCmd.AddCommand(newPublishCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
+	rootCmd.AddCommand(newDeployCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory, dependencies.ECSClientFactory))
 	return rootCmd
 }
 
