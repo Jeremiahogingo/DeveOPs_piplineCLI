@@ -28,6 +28,9 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if cfg.Build.Context != "." || cfg.Build.Dockerfile != "Dockerfile" || cfg.Build.Platform != "linux/amd64" || cfg.Build.Timeout != "30m" {
 		t.Fatalf("unexpected build defaults: %+v", cfg.Build)
 	}
+	if cfg.ECR.PushTimeout != "30m" {
+		t.Fatalf("PushTimeout = %q, want 30m", cfg.ECR.PushTimeout)
+	}
 	if cfg.Deployment.WaitTimeout != "10m" {
 		t.Fatalf("WaitTimeout = %q, want 10m", cfg.Deployment.WaitTimeout)
 	}

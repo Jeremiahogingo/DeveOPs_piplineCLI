@@ -24,6 +24,7 @@ const exampleYAML = "version: 1\n" +
 	"\n" +
 	"ecr:\n" +
 	"  repository: my-app\n" +
+	"  push_timeout: 30m\n" +
 	"\n" +
 	"ecs:\n" +
 	"  cluster: my-app-cluster\n" +

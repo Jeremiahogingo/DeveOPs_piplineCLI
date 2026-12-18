@@ -35,6 +35,7 @@ aws:
 
 ecr:
   repository: my-app
+  push_timeout: 30m
 
 ecs:
   cluster: my-app-cluster
@@ -71,5 +72,9 @@ base value of `true`.
 - The build timeout defaults to 30 minutes and can be overridden per invocation with `devops build --timeout`.
 - The AWS profile is optional. Credentials and secrets must come from the AWS
   SDK credential chain, never from this YAML file.
+- The ECR push timeout defaults to 30 minutes and can be overridden with
+  `ecr.push_timeout` or the one-run `devops publish --timeout` flag.
+- Publishing requires an existing ECR repository configured with `IMMUTABLE`
+  image tag mutability; the CLI will not silently change repository settings.
 
 See [examples/devops.yaml](../examples/devops.yaml) for a complete starter file.

@@ -102,6 +102,14 @@ func validateEffective(c Config, prefix string) []ValidationIssue {
 			add("ecr.repository", "must be 2-256 lowercase characters using alphanumerics and single separators (., _, -, /)")
 		}
 	}
+	if c.ECR.PushTimeout != "" {
+		timeout, err := time.ParseDuration(c.ECR.PushTimeout)
+		if err != nil {
+			add("ecr.push_timeout", "must be a valid Go duration such as 30s, 5m, or 30m")
+		} else if timeout <= 0 {
+			add("ecr.push_timeout", "must be greater than zero")
+		}
+	}
 
 	require("ecs.cluster", c.ECS.Cluster)
 	if c.ECS.Cluster != "" && (len(c.ECS.Cluster) > 255 || !resourcePattern.MatchString(c.ECS.Cluster)) {
@@ -137,6 +145,7 @@ func applyEnvironment(base Config, override EnvironmentConfig) Config {
 	applyString(&base.AWS.Region, override.AWS.Region)
 	applyString(&base.AWS.Profile, override.AWS.Profile)
 	applyString(&base.ECR.Repository, override.ECR.Repository)
+	applyString(&base.ECR.PushTimeout, override.ECR.PushTimeout)
 	applyString(&base.ECS.Cluster, override.ECS.Cluster)
 	applyString(&base.ECS.Service, override.ECS.Service)
 	applyString(&base.ECS.Container, override.ECS.Container)

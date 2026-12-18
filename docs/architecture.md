@@ -26,13 +26,20 @@ cmd/devops/main.go
               |      +--> Config.ResolveEnvironment
               |
               +--> doctor
-              |      +--> docker.ResolveBuildPaths
-              |      +--> docker.Client.Inspect
+              |      +--> docker.ResolveBuildPaths / docker.Client.Inspect
+              |      +--> optional ecr.NewAWSClient / ecr.Client.CheckRepository
               |
               +--> build
               |      +--> config.Load / environment resolution
               |      +--> docker.ResolveGitTag
               |      +--> docker.Client.Build
+              |
+              +--> publish (push alias)
+              |      +--> config.Load / environment resolution
+              |      +--> ecr.NewAWSClient (AWS SDK credential chain)
+              |      +--> immutable repository and tag preflight
+              |      +--> temporary Docker config / password-stdin login
+              |      +--> docker tag / push / ECR digest lookup
               |
               +--> version
 ```
@@ -46,6 +53,8 @@ cmd/devops/main.go
   generation.
 - `internal/docker`: replaceable command runner, Docker/daemon/Buildx
   inspection, build path validation, revision tag resolution and Buildx builds.
+- `internal/ecr`: AWS SDK credential loading, ECR repository/tag checks, secure
+  Docker registry authentication, local image publishing and digest resolution.
 - `internal/logging`: structured text/JSON logging based on Go's `log/slog`.
 - `internal/buildinfo`: version, commit and build-date metadata.
 
@@ -67,8 +76,9 @@ Environment overrides are sparse: empty strings inherit base values, while
 pointer-backed boolean overrides distinguish an omitted value from explicit
 `false`. All configured environments are validated when the file is loaded.
 
-No credentials or secret values belong in `devops.yaml`. AWS credentials will
-be resolved by the SDK credential chain in the AWS integration phase.
+No credentials or secret values belong in `devops.yaml`. AWS credentials are
+resolved by the SDK credential chain at runtime; an optional named profile can
+be selected with `aws.profile`.
 
 ## Docker integration design
 
@@ -88,9 +98,9 @@ a dedicated build timeout. This loads the resulting image into the local
 Docker image store. It does not publish to a registry.
 
 A Git-derived local tag is traceable but is not an immutability guarantee.
-The ECR phase must enable and verify immutable registry tags and capture the
-published image digest. Multi-platform publishing also belongs to the registry
-workflow rather than this local-build command.
+The ECR publishing workflow verifies strict immutable repository settings and
+captures the resulting image digest. Multi-platform publishing remains a later
+registry extension.
 
 ## Command behavior
 
@@ -103,6 +113,8 @@ workflow rather than this local-build command.
   environment.
 - `devops doctor` verifies Docker, Buildx, and configured local build inputs.
 - `devops build` builds a local image using the configured Buildx options.
+- `devops publish` (alias `devops push`) publishes a local image to an existing immutable ECR repository and reports its digest.
+- `devops doctor --aws` additionally checks AWS credentials, the configured ECR repository, and tag immutability.
 - `--config path/to/file.yaml` selects a non-default configuration file.
 - `--log-level` accepts `debug`, `info`, `warn` or `error`.
 - `--log-format` accepts `text` or `json`.
@@ -118,7 +130,7 @@ workflow rather than this local-build command.
 
 ## Next implementation boundary
 
-The next phase should add Amazon ECR integration: AWS credential-chain
-configuration, registry authentication, image upload, tag immutability checks,
-and digest resolution. Docker build logic should remain independent of AWS
-clients.
+The next phase should add Amazon ECS deployment: task-definition image
+updates must use the ECR digest (not a mutable tag), register revisions, update
+services, monitor rollout stability, and report the deployed task definition.
+ECS orchestration should remain independent of the Docker and ECR clients.

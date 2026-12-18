@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/logging"
 	"github.com/spf13/cobra"
 )
@@ -21,9 +23,14 @@ type Streams struct {
 	Err io.Writer
 }
 
+// ECRClientFactory constructs an ECR client with an injected Docker process
+// runner, keeping AWS client creation replaceable in command tests.
+type ECRClientFactory func(context.Context, string, string, ecr.DockerRunner) (*ecr.Client, error)
+
 // Dependencies contains replaceable integrations used by command handlers.
 type Dependencies struct {
-	DockerRunner docker.CommandRunner
+	DockerRunner     docker.CommandRunner
+	ECRClientFactory ECRClientFactory
 }
 
 // NewRootCmd constructs the root command and its global flags.
@@ -36,6 +43,9 @@ func NewRootCmd(streams Streams) *cobra.Command {
 func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cobra.Command {
 	if dependencies.DockerRunner == nil {
 		dependencies.DockerRunner = docker.ExecRunner{}
+	}
+	if dependencies.ECRClientFactory == nil {
+		dependencies.ECRClientFactory = ecr.NewAWSClient
 	}
 	if streams.In == nil {
 		streams.In = os.Stdin
@@ -54,7 +64,7 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, and Git-revision-based image tags. ECR publishing and ECS deployment are added in later phases.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, immutable Amazon ECR publishing, and image digest resolution. ECS deployment is the next implementation phase.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
@@ -91,8 +101,9 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newInitCmd(&configPath))
 	rootCmd.AddCommand(newConfigCmd(&configPath))
-	rootCmd.AddCommand(newDoctorCmd(&configPath, dependencies.DockerRunner))
+	rootCmd.AddCommand(newDoctorCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
 	rootCmd.AddCommand(newBuildCmd(&configPath, dependencies.DockerRunner))
+	rootCmd.AddCommand(newPublishCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
 	return rootCmd
 }
 

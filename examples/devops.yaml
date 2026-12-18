@@ -16,6 +16,7 @@ aws:
 
 ecr:
   repository: my-app
+  push_timeout: 30m
 
 ecs:
   cluster: my-app-cluster

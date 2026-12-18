@@ -2,7 +2,7 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: Phase 3 Docker integration.** The CLI includes the reusable Go foundation, strict versioned YAML configuration, environment validation, Docker/Buildx preflight, and local image builds with Git-revision-based tags. ECR publishing and ECS deployment remain subsequent phases.
+> **Current status: Phase 4 Amazon ECR integration.** The CLI includes the reusable Go foundation, strict versioned YAML configuration, environment validation, Docker/Buildx preflight, local image builds, and Amazon ECR publishing with immutable tags and digest resolution. ECS deployment remains the next phase.
 
 ## Features
 
@@ -13,11 +13,12 @@ A Go-based command-line tool for automating Docker image builds and deployments 
 - Text and JSON logs using Go's standard `log/slog` package.
 - Signal-aware process cancellation.
 - Stable exit codes for success, runtime failures, usage errors, and cancellation.
+- Amazon ECR publishing using the AWS SDK credential chain, isolated Docker authentication, immutable-tag preflight, and digest resolution.
 - Unit tests, Makefile tasks, and GitHub Actions CI.
 
 ## Requirements
 
-- Go 1.23 or newer.
+- Go 1.24 or newer.
 - Internet access for the first Go module download.
 
 The CI workflow currently checks Go 1.26 and 1.27. For local development, use a current supported Go release.
@@ -37,6 +38,7 @@ go run ./cmd/devops config validate
 go run ./cmd/devops config validate --env staging
 go run ./cmd/devops doctor
 go run ./cmd/devops build
+go run ./cmd/devops publish --tag release-001
 ```
 
 ### Windows PowerShell
@@ -72,7 +74,7 @@ go run ./cmd/devops --config ./deploy/devops.yaml init
 go run ./cmd/devops --config ./deploy/devops.yaml init --force
 ```
 
-See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), and [examples/devops.yaml](examples/devops.yaml) for configuration and Docker usage details.
+See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), [docs/ecr.md](docs/ecr.md), and [examples/devops.yaml](examples/devops.yaml) for configuration, Docker, and registry usage details.
 
 ## Docker build examples
 
@@ -97,7 +99,33 @@ go run ./cmd/devops build --tag local-test --no-cache --timeout 45m
 ```
 
 The command uses the configured Dockerfile, context, target and platform. It
-does not push to ECR; registry publishing is a later phase.
+builds and loads the image locally; publishing is a separate explicit command.
+
+## Publish an image to Amazon ECR
+
+Create the configured private ECR repository in the selected AWS account and
+region before publishing. Set its image tag mutability to `IMMUTABLE`. Configure
+AWS credentials using the standard SDK credential chain (for example, an AWS
+profile, environment credentials, or an attached IAM role).
+
+Build the local image first, then publish the matching tag:
+
+```bash
+go run ./cmd/devops build --tag release-001
+go run ./cmd/devops publish --tag release-001
+```
+
+The publish command defaults to the same Git-derived tag used by `build` when
+`--tag` is omitted. It refuses an existing tag, uses a temporary Docker config
+for ECR authentication, pushes the image, and prints the registry digest. The
+command does not create repositories or change their settings. See
+[docs/ecr.md](docs/ecr.md) for IAM permissions and operational details.
+
+Check AWS/ECR readiness in addition to local Docker checks:
+
+```bash
+go run ./cmd/devops doctor --aws
+```
 
 ## Logging examples
 
@@ -176,13 +204,17 @@ make clean       # Clear Go build cache
 ├── docs/
 │   ├── architecture.md
 │   ├── configuration.md
-│   └── docker.md
+│   ├── docker.md
+│   └── ecr.md
 ├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
 │   └── build.sh
 ├── internal/
 │   ├── buildinfo/
+│   ├── ecr/
+│   │   ├── client.go
+│   │   └── client_test.go
 │   ├── docker/
 │   │   ├── runner.go
 │   │   ├── runner_test.go
@@ -195,6 +227,8 @@ make clean       # Clear Go build cache
 │   │   ├── init.go
 │   │   ├── build.go
 │   │   ├── doctor.go
+│   │   ├── publish.go
+│   │   ├── publish_test.go
 │   │   ├── exitcode.go
 │   │   └── root.go
 │   ├── config/
@@ -217,14 +251,14 @@ make clean       # Clear Go build cache
 1. **Foundation:** CLI shell, logging, build information, errors, tests, and CI.
 2. **Configuration (implemented):** strict YAML schema, environment selection, aggregated validation, and project initialization.
 3. **Docker (implemented):** Docker/Buildx preflight, local Buildx image builds, and Git-revision-based image tags.
-4. **Amazon ECR:** AWS credential-chain integration, registry authentication, image push, and digest resolution.
+4. **Amazon ECR (implemented on this branch):** AWS credential-chain integration, immutable repository checks, temporary registry authentication, image publishing, and digest resolution.
 5. **Amazon ECS:** task definition updates, service deployment, and stabilization monitoring.
 6. **Reliability:** deployment history, explicit rollback, dry-run support, and production safeguards.
 
 ## Security notes
 
 - Do not commit AWS credentials, `.env` files, certificates, or private keys.
-- Use the AWS SDK credential chain and least-privilege IAM policies in the AWS integration phase.
+- Use the AWS SDK credential chain and least-privilege IAM policies for ECR access. Credentials are never stored in project configuration.
 - Deployment automation must not print secret values.
 - Production deployment confirmation and safe rollback behavior will be implemented before production use.
 

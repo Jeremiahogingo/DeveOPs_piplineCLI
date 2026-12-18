@@ -45,7 +45,8 @@ type AWSConfig struct {
 
 // ECRConfig identifies the destination image repository.
 type ECRConfig struct {
-	Repository string `yaml:"repository"`
+	Repository  string `yaml:"repository"`
+	PushTimeout string `yaml:"push_timeout,omitempty"`
 }
 
 // ECSConfig identifies the target ECS resources by name.
@@ -91,6 +92,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.Build.Timeout == "" {
 		c.Build.Timeout = "30m"
+	}
+	if c.ECR.PushTimeout == "" {
+		c.ECR.PushTimeout = "30m"
 	}
 	if c.Deployment.WaitTimeout == "" {
 		c.Deployment.WaitTimeout = "10m"
