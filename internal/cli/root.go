@@ -72,7 +72,7 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd := &cobra.Command{
 		Use:           buildinfo.Name,
 		Short:         "Build and deploy containerized applications to AWS ECS",
-		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, immutable Amazon ECR publishing, and image digest resolution. ECS deployment uses digest-pinned images, preserves existing task settings, and waits for service stability.",
+		Long:          "DevOps Pipeline CLI automates container image builds and deployments to Amazon ECS.\n\nThe CLI includes strict YAML configuration, Docker and Buildx preflight, cancellable local image builds, immutable Amazon ECR publishing, and digest-pinned ECS deployments. Deployment reliability includes read-only planning, append-only local history, history-scoped rollback with stale-state checks, and explicit production confirmation.",
 		Version:       buildinfo.Version,
 		Args:          noArgs,
 		SilenceErrors: true,
@@ -113,6 +113,8 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd.AddCommand(newBuildCmd(&configPath, dependencies.DockerRunner))
 	rootCmd.AddCommand(newPublishCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
 	rootCmd.AddCommand(newDeployCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory, dependencies.ECSClientFactory))
+	rootCmd.AddCommand(newRollbackCmd(&configPath, dependencies.ECSClientFactory))
+	rootCmd.AddCommand(newHistoryCmd(&configPath))
 	return rootCmd
 }
 

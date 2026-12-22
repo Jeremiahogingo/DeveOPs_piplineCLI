@@ -42,12 +42,21 @@ cmd/devops/main.go
               |      +--> docker tag / push / ECR digest lookup
               |
               +--> deploy
-              |      +--> config.Load / environment resolution
+              |      +--> config.Load / environment resolution and production acknowledgement
               |      +--> optional clean Git working-tree check
               |      +--> ECR tag-to-digest resolution
-              |      +--> ECS service and task-definition inspection
-              |      +--> register copied task-definition revision
-              |      +--> update service and monitor rollout stability
+              |      +--> read-only ECS plan (when --dry-run)
+              |      +--> register copied task-definition revision / update service
+              |      +--> monitor rollout and append deployment history
+              |
+              +--> history
+              |      +--> read and filter the append-only deployment ledger
+              |
+              +--> rollback
+              |      +--> select a historical task-definition revision
+              |      +--> verify current revision to prevent stale rollback
+              |      +--> update service and monitor restored rollout
+              |      +--> append rollback history entry
               |
               +--> version
 ```
@@ -64,8 +73,11 @@ cmd/devops/main.go
 - `internal/ecr`: AWS SDK credential loading, ECR repository/tag checks, secure
   Docker registry authentication, local image publishing and digest resolution.
 - `internal/ecs`: AWS SDK credential loading, ECS service/task-definition
-  inspection, targeted task-definition revision registration, service updates,
-  and rollout monitoring.
+  inspection, targeted task-definition revision registration, read-only plans,
+  historical revision rollback, service updates, and rollout monitoring.
+- `internal/deploymenthistory`: validated append-only JSON Lines records for
+  successful deployments and rollbacks, including durable writes and corruption
+  detection.
 - `internal/logging`: structured text/JSON logging based on Go's `log/slog`.
 - `internal/buildinfo`: version, commit and build-date metadata.
 
@@ -132,8 +144,11 @@ the existing service is confirmed stable.
 The command does not create clusters or services, change networking, or
 reconfigure task roles. ECS task-definition registration requires
 `iam:PassRole` for the task and execution roles already present in the task
-definition. Automatic rollback orchestration and deployment history remain
-separate reliability work.
+definition. The `deploy --dry-run` path calls only ECS/ECR inspection APIs. Successful
+mutations are appended to a local JSON Lines ledger. Rollback reuses a revision
+from that ledger, verifies the service still matches the latest recorded revision,
+and waits for ECS stability. Production mutations require `--confirm`; the local
+ledger is an operational aid rather than a shared or tamper-evident audit store.
 
 ## Command behavior
 
@@ -148,7 +163,9 @@ separate reliability work.
 - `devops build` builds a local image using the configured Buildx options.
 - `devops publish` (alias `devops push`) publishes a local image to an existing immutable ECR repository and reports its digest.
 - `devops doctor --aws` additionally checks AWS credentials, the configured ECR repository, and tag immutability.
-- `devops deploy` deploys an immutable ECR image to the configured ECS service and waits for a stable rollout.
+- `devops deploy` deploys an immutable ECR image to the configured ECS service and waits for a stable rollout; `--dry-run` inspects without mutation.
+- `devops history` lists recorded deploy and rollback operations for the selected service.
+- `devops rollback` restores a task-definition revision found in history and refuses stale service state.
 - `--config path/to/file.yaml` selects a non-default configuration file.
 - `--log-level` accepts `debug`, `info`, `warn` or `error`.
 - `--log-format` accepts `text` or `json`.
@@ -164,6 +181,4 @@ separate reliability work.
 
 ## Next implementation boundary
 
-The next phase should focus on deployment reliability: deployment history,
-explicit rollback behavior, dry-run planning, and production safeguards. These
-features should build on the existing digest-pinned ECS deployment boundary.
+The next implementation boundary is broader operational integration: centralized audit retention, deployment notifications, and optionally multi-account or multi-region orchestration. The local reliability primitives should remain replaceable and should not weaken the digest-pinned ECS boundary.

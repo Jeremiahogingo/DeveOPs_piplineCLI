@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymenthistory"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
@@ -19,25 +20,26 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 	var environment string
 	var tag string
 	var timeoutOverride string
+	var dryRun bool
+	var confirmed bool
 
 	cmd := &cobra.Command{
 		Use:   "deploy",
 		Short: "Deploy a digest-pinned ECR image to the configured Amazon ECS service",
-		Long:  "Resolve an immutable ECR image tag to its SHA-256 digest, register a new revision of the existing ECS task definition, update the configured service, and wait for the service to stabilize.",
+		Long:  "Resolve an immutable ECR image tag to its SHA-256 digest, inspect the configured ECS service, optionally print a read-only deployment plan, or register and monitor a new task-definition revision.",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadConfigForCommand(*configPath, environment)
 			if err != nil {
 				return err
 			}
-
-			timeoutValue := cfg.WithDefaults().Deployment.WaitTimeout
-			if timeoutOverride != "" {
-				timeoutValue = timeoutOverride
+			if err := requireConfirmation(environment, cfg.Deployment.RequireConfirmation, confirmed, dryRun, "deploy"); err != nil {
+				return err
 			}
-			timeout, err := time.ParseDuration(timeoutValue)
-			if err != nil || timeout <= 0 {
-				return UsageError(fmt.Errorf("invalid deployment timeout %q: use a positive duration such as 10m or 1h", timeoutValue))
+
+			timeout, err := deploymentTimeout(cfg.Deployment.WaitTimeout, timeoutOverride)
+			if err != nil {
+				return err
 			}
 			deployContext, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
@@ -77,23 +79,61 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 			if err != nil {
 				return fmt.Errorf("initialize AWS ECS client: %w", err)
 			}
+			options := deployecs.DeployOptions{
+				Cluster: cfg.ECS.Cluster, Service: cfg.ECS.Service,
+				Container: cfg.ECS.Container, Image: imageReference,
+			}
+
+			if dryRun {
+				plan, err := ecsClient.Plan(deployContext, options)
+				if err != nil {
+					return fmt.Errorf("plan ECS deployment: %w", err)
+				}
+				change := "no"
+				if plan.ChangeRequired {
+					change = "yes"
+				}
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(),
+					"Deployment plan (dry run)\nEnvironment: %s\nCluster: %s\nService: %s\nContainer: %s\nCurrent task definition: %s\nCurrent image: %s\nRequested image: %s\nChange required: %s\nTasks: %d running, %d pending, %d desired\nNo ECS task definition was registered and no service was updated.\n",
+					historyEnvironment(environment), plan.Cluster, plan.Service, plan.Container,
+					plan.CurrentTaskDefinition, plan.CurrentImage, plan.Image, change,
+					plan.RunningCount, plan.PendingCount, plan.DesiredCount,
+				); err != nil {
+					return fmt.Errorf("write ECS deployment plan: %w", err)
+				}
+				return nil
+			}
+
+			store, err := deploymenthistory.New(cfg.Deployment.HistoryFile)
+			if err != nil {
+				return fmt.Errorf("initialize deployment history: %w", err)
+			}
+			if err := store.EnsureReady(); err != nil {
+				return fmt.Errorf("prepare deployment history before changing ECS: %w", err)
+			}
 
 			slog.Info("starting ECS deployment",
 				"cluster", cfg.ECS.Cluster,
 				"service", cfg.ECS.Service,
 				"container", cfg.ECS.Container,
 				"image", imageReference,
-				"environment", environment,
+				"environment", historyEnvironment(environment),
 				"timeout", timeout.String(),
 			)
-			result, err := ecsClient.Deploy(deployContext, deployecs.DeployOptions{
-				Cluster:   cfg.ECS.Cluster,
-				Service:   cfg.ECS.Service,
-				Container: cfg.ECS.Container,
-				Image:     imageReference,
-			})
+			result, err := ecsClient.Deploy(deployContext, options)
 			if err != nil {
 				return fmt.Errorf("deploy ECS service: %w", err)
+			}
+
+			record, historyErr := store.Append(deploymenthistory.Record{
+				Environment: historyEnvironment(environment),
+				Action: "deploy",
+				Cluster: result.Cluster, Service: result.Service, Container: result.Container,
+				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
+				TaskDefinition: result.TaskDefinition, Status: "succeeded",
+			})
+			if historyErr != nil {
+				slog.Error("ECS deployment succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
 			}
 
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(),
@@ -103,6 +143,15 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				result.RunningCount, result.DesiredCount,
 			); err != nil {
 				return fmt.Errorf("write ECS deployment result: %w", err)
+			}
+			if historyErr == nil {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "History record: %s\nHistory file: %s\n", record.ID, store.Path()); err != nil {
+					return fmt.Errorf("write deployment history reference: %w", err)
+				}
+			} else {
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Warning: ECS deployment succeeded, but its history record was not saved: %v\n", historyErr); err != nil {
+					return fmt.Errorf("write deployment history warning: %w", err)
+				}
 			}
 			slog.Info("ECS deployment completed",
 				"cluster", result.Cluster,
@@ -118,7 +167,39 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 	cmd.Flags().StringVar(&environment, "env", "", "Environment whose AWS and ECS configuration should be used")
 	cmd.Flags().StringVar(&tag, "tag", "", "Existing immutable ECR image tag (defaults to git-<12-character commit SHA>)")
 	cmd.Flags().StringVar(&timeoutOverride, "timeout", "", "Override deployment.wait_timeout for this invocation (for example: 15m)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Resolve and inspect the deployment without changing ECS resources")
+	cmd.Flags().BoolVar(&confirmed, "confirm", false, "Acknowledge a deployment to an environment requiring explicit confirmation")
 	return cmd
+}
+
+func deploymentTimeout(configured, override string) (time.Duration, error) {
+	value := configured
+	if override != "" {
+		value = override
+	}
+	timeout, err := time.ParseDuration(value)
+	if err != nil || timeout <= 0 {
+		return 0, UsageError(fmt.Errorf("invalid deployment timeout %q: use a positive duration such as 10m or 1h", value))
+	}
+	return timeout, nil
+}
+
+func requireConfirmation(environment string, configured, confirmed, dryRun bool, action string) error {
+	if dryRun {
+		return nil
+	}
+	production := strings.EqualFold(environment, "production")
+	if (production || configured) && !confirmed {
+		return UsageError(fmt.Errorf("%s requires explicit confirmation for this environment; rerun with --confirm after reviewing the target and image", action))
+	}
+	return nil
+}
+
+func historyEnvironment(environment string) string {
+	if strings.TrimSpace(environment) == "" {
+		return "default"
+	}
+	return environment
 }
 
 func requireCleanGit(ctx context.Context, runner docker.CommandRunner, directory string) error {

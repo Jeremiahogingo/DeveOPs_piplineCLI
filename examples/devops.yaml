@@ -26,6 +26,8 @@ ecs:
 deployment:
   wait_timeout: 10m
   require_clean_git: false
+  history_file: .devops/deployments.jsonl
+  require_confirmation: false
 
 environments:
   staging:

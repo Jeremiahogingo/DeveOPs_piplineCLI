@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymenthistory"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
 )
@@ -81,6 +83,8 @@ func (a *deployCommandECSAPI) UpdateService(_ context.Context, input *ecsapi.Upd
 
 func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "deployments.jsonl")
+	setHistoryFile(t, configPath, historyPath)
 	runner := &dockerCommandRunner{}
 	ecrAPI := &publishTestAPI{tagExists: true}
 	ecsAPI := &deployCommandECSAPI{}
@@ -132,6 +136,17 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	}
 	if got := *ecsAPI.registerInput.ContainerDefinitions[1].Image; got != "metrics:stable" {
 		t.Fatalf("sidecar image was unexpectedly changed: %q", got)
+	}
+	store, err := deploymenthistory.New(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].Action != "deploy" || records[0].TaskDefinition != deployTestNewTaskDefinition {
+		t.Fatalf("deployment history records = %+v, want one successful deployment", records)
 	}
 }
 

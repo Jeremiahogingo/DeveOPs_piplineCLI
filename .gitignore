@@ -23,3 +23,6 @@ coverage.out
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local deployment state (append-only JSONL history)
+.devops/

@@ -39,6 +39,8 @@ ecs:
 deployment:
   wait_timeout: 10m
   require_clean_git: true
+  history_file: .devops/deployments.jsonl
+  require_confirmation: false
 ~~~
 
 The ECS cluster, service, and container fields are required. Environment
@@ -105,6 +107,65 @@ revision.
 A failed ECS rollout or an expired wait timeout returns an error. The command
 does not claim success while the service is still deploying.
 
+## Dry-run planning
+
+Use a dry run to resolve the immutable ECR digest and inspect the current ECS
+service/task definition without creating a task-definition revision or updating
+the service:
+
+~~~sh
+devops deploy --env staging --tag release-001 --dry-run
+~~~
+
+The plan reports the current task definition and image, requested digest,
+service task counts, and whether an image change is required. ECR and ECS
+Describe APIs are still called, so AWS credentials and read permissions are
+required. A dry run does not append a deployment-history record.
+
+## Deployment history and rollback
+
+Successful deploys and rollbacks are recorded as JSON Lines entries in
+`.devops/deployments.jsonl` by default. The file is append-only, created with
+owner-only permissions, and excluded from Git. Records include the environment,
+cluster, service, container, image reference, timestamp, operation, and both
+task-definition revisions. They do not include AWS credentials or secret values.
+
+~~~sh
+devops history --env staging
+devops rollback --env staging
+~~~
+
+By default, rollback restores the previous task-definition revision from the
+latest history entry for the configured environment and service. An explicit
+`--to <task-definition-arn>` may select another revision already represented in
+that service's history. Arbitrary task definitions are rejected. Before
+updating ECS, the command verifies that the service still points to the
+task-definition revision captured by the latest history entry; a mismatch
+requires the operator to inspect history and reconcile external changes.
+Rollback reuses an existing ACTIVE revision and does not register a new one.
+It waits for the restored service to stabilize and appends a rollback record,
+so the operation itself can be reversed by another rollback.
+
+History is local to the configured file; it is not a centralized multi-user
+ledger. Back up the file and use a shared external audit store for teams that
+need cross-machine history or tamper-evident retention. If the ECS operation
+succeeds but the history append fails (for example, due to disk exhaustion), the
+CLI reports a warning because the cloud-side change has already completed.
+
+## Production safeguards
+
+The `production` environment always requires explicit acknowledgement:
+
+~~~sh
+devops deploy --env production --tag release-001 --confirm
+devops rollback --env production --confirm
+~~~
+
+Other environments can opt in with `deployment.require_confirmation: true`.
+The `--confirm` flag is an acknowledgement, not an interactive approval
+workflow. Review the target environment, digest, dry-run plan, and history
+before using it. Read-only `deploy --dry-run` does not require confirmation.
+
 ## IAM permissions
 
 The deployment identity needs these actions:
@@ -135,12 +196,14 @@ secret keys, session tokens, or other credentials in `devops.yaml`.
 - DAEMON scheduling is not supported; this workflow targets replica services.
 - The command does not modify service networking, load balancers, capacity
   providers, desired count, autoscaling, or deployment configuration.
-- No automatic rollback command or deployment-history store is included in this
-  phase. Use the ECS deployment circuit breaker and its configured rollback
-  behavior as an additional AWS-side safeguard.
+- Rollback restores a task-definition revision already represented in the local
+  history file. It does not implement cross-account recovery, service recreation,
+  or rollback of database/schema changes. Use the ECS deployment circuit breaker
+  as an additional AWS-side safeguard.
 - A service update can be accepted by ECS even if a later rollout fails. Review
   the service events and task-definition revision in AWS after a failed
   deployment before retrying or making manual changes.
 
-Deployment history, explicit rollback, dry-run planning, and production
-confirmation safeguards are subsequent reliability work.
+The local history ledger is not tamper-evident or shared between operators. A
+failed rollout is not automatically written as a successful history record; inspect
+ECS events and the active service revision before retrying.

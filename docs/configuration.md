@@ -45,6 +45,8 @@ ecs:
 deployment:
   wait_timeout: 10m
   require_clean_git: false
+  history_file: .devops/deployments.jsonl
+  require_confirmation: false
 
 environments:
   staging:
@@ -78,6 +80,13 @@ base value of `true`.
   with `deployment.wait_timeout` or the one-run `devops deploy --timeout` flag.
 - When `deployment.require_clean_git` is true, `devops deploy` requires a clean
   Git working tree before making AWS changes. The default is false.
+- `deployment.history_file` selects the append-only JSON Lines ledger. The default
+  is `.devops/deployments.jsonl`, created with owner-only permissions. Relative
+  paths are resolved from the process working directory. Environment overrides
+  may use separate files when operators need isolated histories.
+- `deployment.require_confirmation` requires `--confirm` before a mutating
+  deploy or rollback. The `production` environment always requires `--confirm`,
+  even when this setting is false. Read-only `deploy --dry-run` does not require it.
 - Publishing requires an existing ECR repository configured with `IMMUTABLE`
   image tag mutability; the CLI will not silently change repository settings.
 

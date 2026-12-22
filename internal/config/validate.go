@@ -133,6 +133,7 @@ func validateEffective(c Config, prefix string) []ValidationIssue {
 			add("deployment.wait_timeout", "must be greater than zero")
 		}
 	}
+	require("deployment.history_file", c.Deployment.HistoryFile)
 	return issues
 }
 
@@ -150,8 +151,12 @@ func applyEnvironment(base Config, override EnvironmentConfig) Config {
 	applyString(&base.ECS.Service, override.ECS.Service)
 	applyString(&base.ECS.Container, override.ECS.Container)
 	applyString(&base.Deployment.WaitTimeout, override.Deployment.WaitTimeout)
+	applyString(&base.Deployment.HistoryFile, override.Deployment.HistoryFile)
 	if override.Deployment.RequireCleanGit != nil {
 		base.Deployment.RequireCleanGit = *override.Deployment.RequireCleanGit
+	}
+	if override.Deployment.RequireConfirmation != nil {
+		base.Deployment.RequireConfirmation = *override.Deployment.RequireConfirmation
 	}
 	return base
 }
