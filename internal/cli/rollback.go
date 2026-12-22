@@ -99,8 +99,8 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 
 			record, historyErr := store.Append(deploymenthistory.Record{
 				Environment: historyEnvironment(environment),
-				Action: "rollback",
-				Cluster: result.Cluster, Service: result.Service, Container: result.Container,
+				Action:      "rollback",
+				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
 				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
 				TaskDefinition: result.TaskDefinition, Status: "succeeded",
 			})
@@ -134,4 +134,3 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 	cmd.Flags().BoolVar(&confirmed, "confirm", false, "Acknowledge a rollback to an environment requiring explicit confirmation")
 	return cmd
 }
-

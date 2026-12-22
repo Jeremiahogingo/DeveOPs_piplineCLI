@@ -127,8 +127,8 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 
 			record, historyErr := store.Append(deploymenthistory.Record{
 				Environment: historyEnvironment(environment),
-				Action: "deploy",
-				Cluster: result.Cluster, Service: result.Service, Container: result.Container,
+				Action:      "deploy",
+				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
 				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
 				TaskDefinition: result.TaskDefinition, Status: "succeeded",
 			})

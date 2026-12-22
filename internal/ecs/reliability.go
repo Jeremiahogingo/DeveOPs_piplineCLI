@@ -12,16 +12,16 @@ import (
 
 // DeploymentPlan is a read-only preview of an ECS deployment.
 type DeploymentPlan struct {
-	Cluster                string
-	Service                string
-	Container              string
-	Image                  string
-	CurrentImage           string
-	CurrentTaskDefinition  string
-	DesiredCount           int32
-	RunningCount           int32
-	PendingCount           int32
-	ChangeRequired         bool
+	Cluster               string
+	Service               string
+	Container             string
+	Image                 string
+	CurrentImage          string
+	CurrentTaskDefinition string
+	DesiredCount          int32
+	RunningCount          int32
+	PendingCount          int32
+	ChangeRequired        bool
 }
 
 // Plan inspects the service and task definition without registering a revision
@@ -48,7 +48,7 @@ func (c *Client) Plan(ctx context.Context, options DeployOptions) (DeploymentPla
 		Cluster: options.Cluster, Service: options.Service, Container: options.Container,
 		Image: options.Image, CurrentImage: currentImage,
 		CurrentTaskDefinition: value(service.TaskDefinition),
-		DesiredCount: service.DesiredCount, RunningCount: service.RunningCount,
+		DesiredCount:          service.DesiredCount, RunningCount: service.RunningCount,
 		PendingCount: service.PendingCount, ChangeRequired: currentImage != options.Image,
 	}, nil
 }

@@ -49,7 +49,7 @@ func (a *reliabilityECSAPI) DescribeServices(context.Context, *ecsapi.DescribeSe
 	return &ecsapi.DescribeServicesOutput{Services: []ecstypes.Service{{
 		Status: &active, TaskDefinition: &a.currentARN, DeploymentController: &controller,
 		SchedulingStrategy: ecstypes.SchedulingStrategy("REPLICA"),
-		DesiredCount: 1, RunningCount: 1,
+		DesiredCount:       1, RunningCount: 1,
 		Deployments: []ecstypes.Deployment{{
 			Status: &primary, TaskDefinition: &a.currentARN,
 			DesiredCount: 1, RunningCount: 1,
