@@ -2,7 +2,7 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: Phase 4 Amazon ECR integration.** The CLI includes the reusable Go foundation, strict versioned YAML configuration, environment validation, Docker/Buildx preflight, local image builds, and Amazon ECR publishing with immutable tags and digest resolution. ECS deployment remains the next phase.
+> **Current status: Phase 5 Amazon ECS deployment.** The CLI includes a reusable Go foundation, strict versioned YAML configuration, Docker/Buildx image builds, immutable Amazon ECR publishing, and digest-pinned Amazon ECS deployments with service-stability monitoring.
 
 ## Features
 
@@ -14,6 +14,7 @@ A Go-based command-line tool for automating Docker image builds and deployments 
 - Signal-aware process cancellation.
 - Stable exit codes for success, runtime failures, usage errors, and cancellation.
 - Amazon ECR publishing using the AWS SDK credential chain, isolated Docker authentication, immutable-tag preflight, and digest resolution.
+- Amazon ECS deployment using digest-pinned images, preserved task-definition settings, targeted container image updates, and rollout monitoring.
 - Unit tests, Makefile tasks, and GitHub Actions CI.
 
 ## Requirements
@@ -39,6 +40,7 @@ go run ./cmd/devops config validate --env staging
 go run ./cmd/devops doctor
 go run ./cmd/devops build
 go run ./cmd/devops publish --tag release-001
+go run ./cmd/devops deploy --env staging
 ```
 
 ### Windows PowerShell
@@ -74,7 +76,7 @@ go run ./cmd/devops --config ./deploy/devops.yaml init
 go run ./cmd/devops --config ./deploy/devops.yaml init --force
 ```
 
-See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), [docs/ecr.md](docs/ecr.md), and [examples/devops.yaml](examples/devops.yaml) for configuration, Docker, and registry usage details.
+See [docs/configuration.md](docs/configuration.md), [docs/docker.md](docs/docker.md), [docs/ecr.md](docs/ecr.md), [docs/ecs.md](docs/ecs.md), and [examples/devops.yaml](examples/devops.yaml) for configuration, Docker, registry, and deployment details.
 
 ## Docker build examples
 
@@ -126,6 +128,23 @@ Check AWS/ECR readiness in addition to local Docker checks:
 ```bash
 go run ./cmd/devops doctor --aws
 ```
+
+## Deploy to Amazon ECS
+
+The configured ECS cluster, service, and container are read from `devops.yaml`. The deployment command resolves the selected immutable ECR tag to a SHA-256 digest, copies the current task definition into a new revision, changes only the configured container image, updates the service, and waits for the service to become stable.
+
+```bash
+# Deploy the Git-derived image tag to the base environment
+go run ./cmd/devops deploy
+
+# Deploy a previously published release tag to staging
+go run ./cmd/devops deploy --env staging --tag release-001
+
+# Override the configured deployment wait timeout
+go run ./cmd/devops deploy --env production --tag release-001 --timeout 20m
+```
+
+The command supports ECS services using the ECS deployment controller and replica scheduling. It does not create clusters or services, modify networking, or change task roles. When `deployment.require_clean_git` is enabled, deployment stops if the working tree contains changes. See [docs/ecs.md](docs/ecs.md) for deployment behavior, IAM permissions, and limitations.
 
 ## Logging examples
 
@@ -205,23 +224,14 @@ make clean       # Clear Go build cache
 │   ├── architecture.md
 │   ├── configuration.md
 │   ├── docker.md
-│   └── ecr.md
+│   ├── ecr.md
+│   └── ecs.md
 ├── examples/devops.yaml
 ├── scripts/
 │   ├── build.ps1
 │   └── build.sh
 ├── internal/
 │   ├── buildinfo/
-│   ├── ecr/
-│   │   ├── client.go
-│   │   └── client_test.go
-│   ├── docker/
-│   │   ├── runner.go
-│   │   ├── runner_test.go
-│   │   ├── errors.go
-│   │   ├── client.go
-│   │   ├── client_test.go
-│   │   └── build.go
 │   ├── cli/
 │   │   ├── config.go
 │   │   ├── init.go
@@ -229,6 +239,8 @@ make clean       # Clear Go build cache
 │   │   ├── doctor.go
 │   │   ├── publish.go
 │   │   ├── publish_test.go
+│   │   ├── deploy.go
+│   │   ├── deploy_test.go
 │   │   ├── exitcode.go
 │   │   └── root.go
 │   ├── config/
@@ -237,6 +249,19 @@ make clean       # Clear Go build cache
 │   │   ├── loader.go
 │   │   ├── types.go
 │   │   └── validate.go
+│   ├── docker/
+│   │   ├── runner.go
+│   │   ├── runner_test.go
+│   │   ├── errors.go
+│   │   ├── client.go
+│   │   ├── client_test.go
+│   │   └── build.go
+│   ├── ecr/
+│   │   ├── client.go
+│   │   └── client_test.go
+│   ├── ecs/
+│   │   ├── client.go
+│   │   └── client_test.go
 │   └── logging/
 ├── .gitignore
 ├── CONTRIBUTING.md
@@ -251,14 +276,15 @@ make clean       # Clear Go build cache
 1. **Foundation:** CLI shell, logging, build information, errors, tests, and CI.
 2. **Configuration (implemented):** strict YAML schema, environment selection, aggregated validation, and project initialization.
 3. **Docker (implemented):** Docker/Buildx preflight, local Buildx image builds, and Git-revision-based image tags.
-4. **Amazon ECR (implemented on this branch):** AWS credential-chain integration, immutable repository checks, temporary registry authentication, image publishing, and digest resolution.
-5. **Amazon ECS:** task definition updates, service deployment, and stabilization monitoring.
+4. **Amazon ECR (implemented):** AWS credential-chain integration, immutable repository checks, temporary registry authentication, image publishing, and digest resolution.
+5. **Amazon ECS (implemented on this branch):** digest-pinned task definition revisions, targeted container image updates, service deployments, and stabilization monitoring.
 6. **Reliability:** deployment history, explicit rollback, dry-run support, and production safeguards.
 
 ## Security notes
 
 - Do not commit AWS credentials, `.env` files, certificates, or private keys.
-- Use the AWS SDK credential chain and least-privilege IAM policies for ECR access. Credentials are never stored in project configuration.
+- Use the AWS SDK credential chain and least-privilege IAM policies for ECR and ECS access. Credentials are never stored in project configuration.
+- ECS task-definition registration requires `iam:PassRole` for the task and execution roles referenced by the existing task definition.
 - Deployment automation must not print secret values.
 - Production deployment confirmation and safe rollback behavior will be implemented before production use.
 

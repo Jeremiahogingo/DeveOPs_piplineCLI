@@ -149,6 +149,29 @@ func (c *Client) CheckRepository(ctx context.Context, name string) (Repository, 
 	return info, nil
 }
 
+// ResolveImage returns the digest-pinned registry reference for an existing
+// immutable ECR tag. ECS deployments should use this reference instead of a tag.
+func (c *Client) ResolveImage(ctx context.Context, name, tag string) (string, error) {
+	if c == nil || c.api == nil {
+		return "", errors.New("ECR API client is not initialized")
+	}
+	if ctx == nil {
+		return "", errors.New("ECR context must not be nil")
+	}
+	if !imageTagPattern.MatchString(tag) {
+		return "", fmt.Errorf("%w %q", ErrInvalidTag, tag)
+	}
+	repository, err := c.CheckRepository(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	digest, err := c.resolveDigest(ctx, repository.Name, tag)
+	if err != nil {
+		return "", fmt.Errorf("resolve ECR image %q:%s: %w", repository.Name, tag, err)
+	}
+	return repository.URI + "@" + digest, nil
+}
+
 // Push tags a verified local image, authenticates to ECR using a temporary
 // Docker configuration, pushes it, and resolves the digest from ECR.
 func (c *Client) Push(ctx context.Context, options PushOptions, stdout, stderr io.Writer) (PushResult, error) {
