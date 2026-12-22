@@ -40,7 +40,7 @@ func (c *Client) Plan(ctx context.Context, options DeployOptions) (DeploymentPla
 		return DeploymentPlan{}, fmt.Errorf("image %q is not digest-pinned; deploy an ECR reference ending in @sha256:<64 hexadecimal characters>", options.Image)
 	}
 
-	service, task, currentImage, err := c.inspectDeployment(ctx, options.Cluster, options.Service, options.Container)
+	service, _, currentImage, err := c.inspectDeployment(ctx, options.Cluster, options.Service, options.Container)
 	if err != nil {
 		return DeploymentPlan{}, err
 	}
