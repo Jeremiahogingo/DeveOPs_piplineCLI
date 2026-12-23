@@ -2,7 +2,7 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: Phase 6 deployment reliability.** The CLI includes a reusable Go foundation, strict versioned YAML configuration, Docker/Buildx image builds, immutable Amazon ECR publishing, and digest-pinned Amazon ECS deployments with service-stability monitoring.
+> **Current status: Phase 6 deployment reliability.** The CLI includes strict versioned YAML configuration, Docker/Buildx image builds, immutable Amazon ECR publishing, digest-pinned Amazon ECS deployments, and guarded deployment history/rollback workflows.
 
 ## Features
 
@@ -16,6 +16,7 @@ A Go-based command-line tool for automating Docker image builds and deployments 
 - Amazon ECR publishing using the AWS SDK credential chain, isolated Docker authentication, immutable-tag preflight, and digest resolution.
 - Amazon ECS deployment using digest-pinned images, preserved task-definition settings, targeted container image updates, and rollout monitoring.
 - Read-only deployment planning, append-only deployment history, guarded ECS rollback, and explicit production confirmation.
+- Renewable DynamoDB service leases coordinate deploys and rollbacks across CLI processes; ECS mutation paths recheck live service state before updates.
 - Unit tests, Makefile tasks, and GitHub Actions CI.
 
 ## Requirements

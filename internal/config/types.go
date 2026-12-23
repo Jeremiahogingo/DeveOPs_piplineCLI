@@ -8,7 +8,9 @@ const (
 	DefaultFileName = "devops.yaml"
 	// DefaultHistoryFile is the append-only deployment history location.
 	DefaultHistoryFile = ".devops/deployments.jsonl"
+	// DefaultDeploymentLockTable is shared by CLI users targeting one AWS account and region.
 	DefaultDeploymentLockTable = "devops-deployment-locks"
+	// DefaultDeploymentLockLease is renewed while an ECS mutation is active.
 	DefaultDeploymentLockLease = "2m"
 	// MaxFileSize limits configuration input to keep parsing bounded.
 	MaxFileSize = 1 << 20
@@ -65,8 +67,8 @@ type DeploymentConfig struct {
 	WaitTimeout         string `yaml:"wait_timeout"`
 	RequireCleanGit     bool   `yaml:"require_clean_git"`
 	HistoryFile         string `yaml:"history_file"`
-	LockTable            string `yaml:"lock_table"`
-	LockLeaseDuration    string `yaml:"lock_lease_duration"`
+	LockTable           string `yaml:"lock_table"`
+	LockLeaseDuration   string `yaml:"lock_lease_duration"`
 	RequireConfirmation bool   `yaml:"require_confirmation"`
 }
 
@@ -85,8 +87,8 @@ type EnvironmentDeploymentConfig struct {
 	WaitTimeout         string `yaml:"wait_timeout,omitempty"`
 	RequireCleanGit     *bool  `yaml:"require_clean_git,omitempty"`
 	HistoryFile         string `yaml:"history_file,omitempty"`
-	LockTable            string `yaml:"lock_table"`
-	LockLeaseDuration    string `yaml:"lock_lease_duration"`
+	LockTable           string `yaml:"lock_table,omitempty"`
+	LockLeaseDuration   string `yaml:"lock_lease_duration,omitempty"`
 	RequireConfirmation *bool  `yaml:"require_confirmation,omitempty"`
 }
 

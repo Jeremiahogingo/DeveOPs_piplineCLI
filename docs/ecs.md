@@ -41,11 +41,15 @@ deployment:
   require_clean_git: true
   history_file: .devops/deployments.jsonl
   require_confirmation: false
+  lock_table: devops-deployment-locks
+  lock_lease_duration: 2m
 ~~~
 
 The ECS cluster, service, and container fields are required. Environment
 overrides can select different cluster/service values for staging and
-production.
+production. The lock table and lease duration can also be overridden per
+environment when separate AWS accounts or regions use different coordination
+tables.
 
 `deployment.wait_timeout` defaults to 10 minutes. Use `--timeout` to
 override it for one run. The timeout covers ECR digest resolution, task
@@ -54,6 +58,60 @@ definition registration, the ECS service update, and rollout monitoring.
 When `deployment.require_clean_git` is true, the command checks the Git
 working tree before making AWS changes and rejects uncommitted or untracked
 files. The default is false.
+
+## Cross-process deployment lock
+
+Mutating `devops deploy` and `devops rollback` operations acquire a
+renewable DynamoDB lease for the target AWS region, ECS cluster, and service.
+All CLI operators targeting the same account/region must use the same table
+name and region. The lock is held through ECS rollout monitoring and the
+deployment-history append. A competing CLI operation fails with a clear
+"already active" error instead of starting another service mutation.
+Read-only `deploy --dry-run` does not acquire a lock.
+
+Create the table once in the target AWS account and region. Its partition key
+must be a String named `lock_key`:
+
+~~~sh
+aws dynamodb create-table \
+  --table-name devops-deployment-locks \
+  --attribute-definitions AttributeName=lock_key,AttributeType=S \
+  --key-schema AttributeName=lock_key,KeyType=HASH \
+  --billing-mode PAY_PER_REQUEST \
+  --region us-east-1
+~~~
+
+The CLI stores a lease expiry timestamp in each item and uses conditional
+writes to acquire, renew, and release it. DynamoDB TTL is not required; expired
+leases are reclaimed by the next conditional acquire. A crashed process
+therefore cannot permanently hold a service lock. The default lease is two
+minutes, is renewed while the operation is active, and can be changed with
+`deployment.lock_lease_duration` (minimum 30 seconds). If lease renewal fails,
+the operation context is cancelled and the CLI stops issuing further ECS
+requests where cancellation is still possible.
+
+Add these actions to the deployment identity and scope the resource to the
+configured lock table ARN:
+
+- `dynamodb:PutItem`
+- `dynamodb:UpdateItem`
+- `dynamodb:DeleteItem`
+
+The same table must be used by every participating CLI process. A different
+table, account, or region creates an independent coordination domain. The
+DynamoDB lease coordinates CLI clients that follow this protocol; it does not
+block direct AWS Console changes or other automation that bypasses the lock.
+To reduce that remaining race window, the CLI rejects services with active or
+failed rollouts and re-describes the service before registering a revision and
+again immediately before `UpdateService`. Rollback also rechecks the current
+revision and stability before applying the update. ECS does not expose a
+compare-and-swap condition for `UpdateService`, so an external writer can
+still change the service after the last read and before the update request.
+Use the same coordination protocol for other automated writers where possible.
+
+If the service changes after a new task definition is registered but before
+the update, the CLI refuses to update the service; the unused task-definition
+revision may remain registered for manual cleanup.
 
 ## Commands
 
@@ -184,6 +242,8 @@ The deployment identity needs these actions:
 - `ecs:DescribeTaskDefinition`
 - `ecs:RegisterTaskDefinition`
 - `ecs:UpdateService`
+- `dynamodb:PutItem`, `dynamodb:UpdateItem`, and `dynamodb:DeleteItem` on the
+  configured deployment lock table
 
 It also needs `iam:PassRole` for the task role and execution role referenced
 by the existing task definition. Scope that permission to the exact role ARNs
@@ -213,6 +273,9 @@ secret keys, session tokens, or other credentials in `devops.yaml`.
 - A service update can be accepted by ECS even if a later rollout fails. Review
   the service events and task-definition revision in AWS after a failed
   deployment before retrying or making manual changes.
+- The DynamoDB lease coordinates only CLI or automation clients configured to
+  use the same account, region, and lock table. ECS has no atomic conditional
+  service update, so out-of-band changes can still race the final recheck.
 
 The local history ledger is not tamper-evident or shared between operators. A
 failed rollout is not automatically written as a successful history record; inspect

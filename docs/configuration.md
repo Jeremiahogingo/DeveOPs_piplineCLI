@@ -47,6 +47,8 @@ deployment:
   require_clean_git: false
   history_file: .devops/deployments.jsonl
   require_confirmation: false
+  lock_table: devops-deployment-locks
+  lock_lease_duration: 2m
 
 environments:
   staging:
@@ -87,6 +89,12 @@ base value of `true`.
 - `deployment.require_confirmation` requires `--confirm` before a mutating
   deploy or rollback. The `production` environment always requires `--confirm`,
   even when this setting is false. Read-only `deploy --dry-run` does not require it.
+- `deployment.lock_table` selects the DynamoDB table used to coordinate ECS
+  mutations across CLI processes. It defaults to `devops-deployment-locks`.
+  `deployment.lock_lease_duration` sets the renewable lease duration (default
+  `2m`, minimum `30s`). Both settings can be overridden per environment.
+  The table must be provisioned in the target AWS account and region; see
+  [ecs.md](ecs.md#cross-process-deployment-lock).
 - Publishing requires an existing ECR repository configured with `IMMUTABLE`
   image tag mutability; the CLI will not silently change repository settings.
 
