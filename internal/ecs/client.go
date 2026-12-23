@@ -33,7 +33,17 @@ type Client struct {
 
 // NewClient constructs an ECS deployment client backed by a replaceable API.
 func NewClient(api API) *Client {
-	return &Client{api: api, pollInterval: 5 * time.Second}
+	return NewClientWithPollInterval(api, 5*time.Second)
+}
+
+// NewClientWithPollInterval constructs a client with an explicit service
+// polling interval. It is useful for embedding the ECS client and deterministic
+// tests; non-positive values fall back to the production default.
+func NewClientWithPollInterval(api API, interval time.Duration) *Client {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	return &Client{api: api, pollInterval: interval}
 }
 
 // NewAWSClient loads AWS credentials through the standard SDK provider chain.

@@ -6,6 +6,8 @@ const (
 	CurrentVersion = 1
 	// DefaultFileName is the configuration file created by devops init.
 	DefaultFileName = "devops.yaml"
+	// DefaultHistoryFile is the append-only deployment history location.
+	DefaultHistoryFile = ".devops/deployments.jsonl"
 	// MaxFileSize limits configuration input to keep parsing bounded.
 	MaxFileSize = 1 << 20
 )
@@ -56,10 +58,12 @@ type ECSConfig struct {
 	Container string `yaml:"container"`
 }
 
-// DeploymentConfig contains defaults shared by deployment environments.
+// DeploymentConfig contains shared deployment policy and history settings.
 type DeploymentConfig struct {
-	WaitTimeout     string `yaml:"wait_timeout"`
-	RequireCleanGit bool   `yaml:"require_clean_git"`
+	WaitTimeout         string `yaml:"wait_timeout"`
+	RequireCleanGit     bool   `yaml:"require_clean_git"`
+	HistoryFile         string `yaml:"history_file"`
+	RequireConfirmation bool   `yaml:"require_confirmation"`
 }
 
 // EnvironmentConfig contains optional environment-specific overrides.
@@ -71,11 +75,13 @@ type EnvironmentConfig struct {
 	Deployment EnvironmentDeploymentConfig `yaml:"deployment,omitempty"`
 }
 
-// EnvironmentDeploymentConfig uses a pointer for the boolean so an explicit
-// false can override a true value inherited from the base deployment config.
+// EnvironmentDeploymentConfig uses pointers for booleans so explicit false
+// values can override true values inherited from the base configuration.
 type EnvironmentDeploymentConfig struct {
-	WaitTimeout     string `yaml:"wait_timeout,omitempty"`
-	RequireCleanGit *bool  `yaml:"require_clean_git,omitempty"`
+	WaitTimeout         string `yaml:"wait_timeout,omitempty"`
+	RequireCleanGit     *bool  `yaml:"require_clean_git,omitempty"`
+	HistoryFile         string `yaml:"history_file,omitempty"`
+	RequireConfirmation *bool  `yaml:"require_confirmation,omitempty"`
 }
 
 // WithDefaults returns a copy with documented defaults applied. It never
@@ -98,6 +104,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.Deployment.WaitTimeout == "" {
 		c.Deployment.WaitTimeout = "10m"
+	}
+	if c.Deployment.HistoryFile == "" {
+		c.Deployment.HistoryFile = DefaultHistoryFile
 	}
 	return c
 }

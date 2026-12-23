@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymenthistory"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
 )
@@ -19,17 +21,22 @@ const (
 )
 
 type deployCommandECSAPI struct {
-	serviceCalls  int
-	updatedARN    string
-	registerInput *ecsapi.RegisterTaskDefinitionInput
-	updateInput   *ecsapi.UpdateServiceInput
+	serviceCalls          int
+	updatedARN            string
+	currentTaskDefinition string
+	currentImage          string
+	registerInput         *ecsapi.RegisterTaskDefinitionInput
+	updateInput           *ecsapi.UpdateServiceInput
 }
 
 func (a *deployCommandECSAPI) DescribeServices(context.Context, *ecsapi.DescribeServicesInput, ...func(*ecsapi.Options)) (*ecsapi.DescribeServicesOutput, error) {
 	a.serviceCalls++
 	active := "ACTIVE"
 	primary := "PRIMARY"
-	taskDefinition := deployTestTaskDefinition
+	taskDefinition := a.currentTaskDefinition
+	if taskDefinition == "" {
+		taskDefinition = deployTestTaskDefinition
+	}
 	deploymentTaskDefinition := taskDefinition
 	if a.updatedARN != "" && a.serviceCalls > 1 {
 		taskDefinition = a.updatedARN
@@ -55,10 +62,14 @@ func (a *deployCommandECSAPI) DescribeServices(context.Context, *ecsapi.Describe
 }
 
 func (a *deployCommandECSAPI) DescribeTaskDefinition(context.Context, *ecsapi.DescribeTaskDefinitionInput, ...func(*ecsapi.Options)) (*ecsapi.DescribeTaskDefinitionOutput, error) {
+	image := a.currentImage
+	if image == "" {
+		image = "sample-app:old"
+	}
 	return &ecsapi.DescribeTaskDefinitionOutput{TaskDefinition: &ecstypes.TaskDefinition{
 		Family: publishString("sample-app"),
 		ContainerDefinitions: []ecstypes.ContainerDefinition{
-			{Name: publishString("app"), Image: publishString("sample-app:old")},
+			{Name: publishString("app"), Image: publishString(image)},
 			{Name: publishString("sidecar"), Image: publishString("metrics:stable")},
 		},
 	}}, nil
@@ -81,6 +92,8 @@ func (a *deployCommandECSAPI) UpdateService(_ context.Context, input *ecsapi.Upd
 
 func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "deployments.jsonl")
+	setHistoryFile(t, configPath, historyPath)
 	runner := &dockerCommandRunner{}
 	ecrAPI := &publishTestAPI{tagExists: true}
 	ecsAPI := &deployCommandECSAPI{}
@@ -132,6 +145,76 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	}
 	if got := *ecsAPI.registerInput.ContainerDefinitions[1].Image; got != "metrics:stable" {
 		t.Fatalf("sidecar image was unexpectedly changed: %q", got)
+	}
+	store, err := deploymenthistory.New(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].Action != "deploy" || records[0].TaskDefinition != deployTestNewTaskDefinition {
+		t.Fatalf("deployment history records = %+v, want one successful deployment", records)
+	}
+}
+
+func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "deployments.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+
+	store, err := deploymenthistory.New(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Append(deploymenthistory.Record{
+		Environment: "default", Action: "deploy", Cluster: "sample-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:previous",
+		PreviousTaskDefinition: deployTestTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	currentImage := publishTestRepositoryURI + "@" + publishTestDigest
+	ecrAPI := &publishTestAPI{tagExists: true}
+	ecsAPI := &deployCommandECSAPI{
+		currentTaskDefinition: deployTestNewTaskDefinition,
+		currentImage:          currentImage,
+	}
+	ecrFactory := func(_ context.Context, _, _ string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
+		return ecr.NewClient(ecrAPI, processRunner), nil
+	}
+	ecsFactory := func(context.Context, string, string) (*deployecs.Client, error) {
+		return deployecs.NewClient(ecsAPI), nil
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd := NewRootCmdWithDependencies(
+		Streams{Out: &stdout, Err: &stderr},
+		Dependencies{DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+	)
+	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("no-op deploy error = %v; stderr=%s", err, stderr.String())
+	}
+	if ecsAPI.registerInput != nil || ecsAPI.updateInput != nil {
+		t.Fatal("no-op deployment must not register a task definition or update ECS")
+	}
+
+	records, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("history contains %d records, want original transition and no-op event", len(records))
+	}
+	noOp := records[1]
+	if !noOp.NoOp || !noOp.IsNoOp() ||
+		noOp.PreviousTaskDefinition != deployTestNewTaskDefinition ||
+		noOp.TaskDefinition != deployTestNewTaskDefinition {
+		t.Fatalf("no-op deployment was not explicitly recorded: %+v", noOp)
 	}
 }
 

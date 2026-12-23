@@ -2,7 +2,7 @@
 
 A Go-based command-line tool for automating Docker image builds and deployments to Amazon ECS.
 
-> **Current status: Phase 5 Amazon ECS deployment.** The CLI includes a reusable Go foundation, strict versioned YAML configuration, Docker/Buildx image builds, immutable Amazon ECR publishing, and digest-pinned Amazon ECS deployments with service-stability monitoring.
+> **Current status: Phase 6 deployment reliability.** The CLI includes a reusable Go foundation, strict versioned YAML configuration, Docker/Buildx image builds, immutable Amazon ECR publishing, and digest-pinned Amazon ECS deployments with service-stability monitoring.
 
 ## Features
 
@@ -15,6 +15,7 @@ A Go-based command-line tool for automating Docker image builds and deployments 
 - Stable exit codes for success, runtime failures, usage errors, and cancellation.
 - Amazon ECR publishing using the AWS SDK credential chain, isolated Docker authentication, immutable-tag preflight, and digest resolution.
 - Amazon ECS deployment using digest-pinned images, preserved task-definition settings, targeted container image updates, and rollout monitoring.
+- Read-only deployment planning, append-only deployment history, guarded ECS rollback, and explicit production confirmation.
 - Unit tests, Makefile tasks, and GitHub Actions CI.
 
 ## Requirements
@@ -141,10 +142,20 @@ go run ./cmd/devops deploy
 go run ./cmd/devops deploy --env staging --tag release-001
 
 # Override the configured deployment wait timeout
-go run ./cmd/devops deploy --env production --tag release-001 --timeout 20m
+go run ./cmd/devops deploy --env production --tag release-001 --timeout 20m --confirm
+
+# Inspect a deployment without changing ECS resources
+go run ./cmd/devops deploy --env staging --tag release-001 --dry-run
+
+# Review recorded deployments and roll back the latest one
+go run ./cmd/devops history --env staging
+go run ./cmd/devops rollback --env staging
+
+# Explicitly restore another task-definition revision already in history
+go run ./cmd/devops rollback --env staging --to arn:aws:ecs:us-east-1:123456789012:task-definition/my-app:4
 ```
 
-The command supports ECS services using the ECS deployment controller and replica scheduling. It does not create clusters or services, modify networking, or change task roles. When `deployment.require_clean_git` is enabled, deployment stops if the working tree contains changes. See [docs/ecs.md](docs/ecs.md) for deployment behavior, IAM permissions, and limitations.
+The command supports ECS services using the ECS deployment controller and replica scheduling. It does not create clusters or services, modify networking, or change task roles. `--dry-run` performs ECR/ECS inspection without registering a task definition or updating the service. Successful deploys and rollbacks are written to the append-only local history file configured by `deployment.history_file` (default `.devops/deployments.jsonl`). No-op operations are retained and identified as such, but are skipped when selecting the default rollback target; the latest history event still anchors the stale-state check. `devops rollback` restores the previous revision from the latest real task-definition transition and refuses to overwrite a service whose current revision no longer matches the latest history entry. Production deployments and rollbacks require `--confirm`, and other environments can opt in with `deployment.require_confirmation`. See [docs/ecs.md](docs/ecs.md) for operational behavior and limitations.
 
 ## Logging examples
 
@@ -241,6 +252,9 @@ make clean       # Clear Go build cache
 │   │   ├── publish_test.go
 │   │   ├── deploy.go
 │   │   ├── deploy_test.go
+│   │   ├── history.go
+│   │   ├── rollback.go
+│   │   ├── reliability_test.go
 │   │   ├── exitcode.go
 │   │   └── root.go
 │   ├── config/
@@ -249,6 +263,9 @@ make clean       # Clear Go build cache
 │   │   ├── loader.go
 │   │   ├── types.go
 │   │   └── validate.go
+│   ├── deploymenthistory/
+│   │   ├── store.go
+│   │   └── store_test.go
 │   ├── docker/
 │   │   ├── runner.go
 │   │   ├── runner_test.go
@@ -277,8 +294,8 @@ make clean       # Clear Go build cache
 2. **Configuration (implemented):** strict YAML schema, environment selection, aggregated validation, and project initialization.
 3. **Docker (implemented):** Docker/Buildx preflight, local Buildx image builds, and Git-revision-based image tags.
 4. **Amazon ECR (implemented):** AWS credential-chain integration, immutable repository checks, temporary registry authentication, image publishing, and digest resolution.
-5. **Amazon ECS (implemented on this branch):** digest-pinned task definition revisions, targeted container image updates, service deployments, and stabilization monitoring.
-6. **Reliability:** deployment history, explicit rollback, dry-run support, and production safeguards.
+5. **Amazon ECS (implemented):** digest-pinned task definition revisions, targeted container image updates, service deployments, and stabilization monitoring.
+6. **Reliability (implemented):** read-only dry-run planning, an append-only deployment ledger, history-scoped rollback with stale-state protection, and explicit production confirmation.
 
 ## Security notes
 
@@ -286,7 +303,7 @@ make clean       # Clear Go build cache
 - Use the AWS SDK credential chain and least-privilege IAM policies for ECR and ECS access. Credentials are never stored in project configuration.
 - ECS task-definition registration requires `iam:PassRole` for the task and execution roles referenced by the existing task definition.
 - Deployment automation must not print secret values.
-- Production deployment confirmation and safe rollback behavior will be implemented before production use.
+- Production deployments and rollbacks require an explicit `--confirm` acknowledgement. Review the dry-run plan and deployment history before confirming high-impact changes.
 
 ## License
 

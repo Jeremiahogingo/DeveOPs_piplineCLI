@@ -55,6 +55,7 @@ func newFakeECSAPI() *fakeECSAPI {
 		},
 		taskDefinition: ecstypes.TaskDefinition{
 			Family:                  stringPointer("sample-app"),
+			Status:                  ecstypes.TaskDefinitionStatus("ACTIVE"),
 			Cpu:                     stringPointer("512"),
 			Memory:                  stringPointer("1024"),
 			NetworkMode:             ecstypes.NetworkMode("awsvpc"),
