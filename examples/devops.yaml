@@ -28,6 +28,8 @@ deployment:
   require_clean_git: false
   history_file: .devops/deployments.jsonl
   require_confirmation: false
+  lock_table: devops-deployment-locks
+  lock_lease_duration: 2m
 
 environments:
   staging:

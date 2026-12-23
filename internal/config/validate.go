@@ -12,6 +12,7 @@ var repositoryPattern = regexp.MustCompile("^[a-z0-9]+(?:[._/-][a-z0-9]+)*$")
 var resourcePattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 var regionPattern = regexp.MustCompile("^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$")
 var profilePattern = regexp.MustCompile("^[A-Za-z0-9_.@-]+$")
+var dynamodbTablePattern = regexp.MustCompile("^[A-Za-z0-9_.-]{3,255}$")
 var platformPattern = regexp.MustCompile("^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_.-]+)?$")
 var environmentPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
@@ -134,6 +135,19 @@ func validateEffective(c Config, prefix string) []ValidationIssue {
 		}
 	}
 	require("deployment.history_file", c.Deployment.HistoryFile)
+	require("deployment.lock_table", c.Deployment.LockTable)
+	if c.Deployment.LockTable != "" && !dynamodbTablePattern.MatchString(c.Deployment.LockTable) {
+		add("deployment.lock_table", "must be 3-255 characters and contain only letters, numbers, dots, underscores, or hyphens")
+	}
+	require("deployment.lock_lease_duration", c.Deployment.LockLeaseDuration)
+	if c.Deployment.LockLeaseDuration != "" {
+		lease, err := time.ParseDuration(c.Deployment.LockLeaseDuration)
+		if err != nil {
+			add("deployment.lock_lease_duration", "must be a valid Go duration such as 30s, 2m, or 5m")
+		} else if lease < 30*time.Second {
+			add("deployment.lock_lease_duration", "must be at least 30s for renewable cross-process service coordination")
+		}
+	}
 	return issues
 }
 
@@ -152,6 +166,8 @@ func applyEnvironment(base Config, override EnvironmentConfig) Config {
 	applyString(&base.ECS.Container, override.ECS.Container)
 	applyString(&base.Deployment.WaitTimeout, override.Deployment.WaitTimeout)
 	applyString(&base.Deployment.HistoryFile, override.Deployment.HistoryFile)
+	applyString(&base.Deployment.LockTable, override.Deployment.LockTable)
+	applyString(&base.Deployment.LockLeaseDuration, override.Deployment.LockLeaseDuration)
 	if override.Deployment.RequireCleanGit != nil {
 		base.Deployment.RequireCleanGit = *override.Deployment.RequireCleanGit
 	}
