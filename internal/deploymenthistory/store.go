@@ -212,6 +212,8 @@ func validateRecord(record Record) error {
 		return errors.New("history record cluster, service, and container are required")
 	case record.PreviousTaskDefinition == "" || record.TaskDefinition == "":
 		return errors.New("history record previous and current task definitions are required")
+	case record.NoOp && record.PreviousTaskDefinition != record.TaskDefinition:
+		return errors.New("no-op history record must keep the same previous and current task-definition revision")
 	case record.Status != "succeeded":
 		return fmt.Errorf("unsupported history status %q", record.Status)
 	}

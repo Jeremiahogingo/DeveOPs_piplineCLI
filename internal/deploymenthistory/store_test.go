@@ -109,6 +109,15 @@ func TestListRejectsMalformedHistoryInsteadOfSkippingIt(t *testing.T) {
 	}
 }
 
+func TestAppendRejectsInconsistentNoOpRecord(t *testing.T) {
+	store, _ := New(filepath.Join(t.TempDir(), "history.jsonl"))
+	record := sampleRecord()
+	record.NoOp = true
+	if _, err := store.Append(record); err == nil || !strings.Contains(err.Error(), "no-op history record must keep the same") {
+		t.Fatalf("Append() error = %v, want inconsistent no-op record validation error", err)
+	}
+}
+
 func TestAppendRejectsIncompleteRecord(t *testing.T) {
 	store, _ := New(filepath.Join(t.TempDir(), "history.jsonl"))
 	_, err := store.Append(Record{Timestamp: time.Now(), Environment: "staging"})
