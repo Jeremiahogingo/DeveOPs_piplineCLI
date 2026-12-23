@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
-	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymentlock"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymentlock"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
@@ -38,9 +38,9 @@ type DeploymentLockFactory func(context.Context, string, string, string, time.Du
 
 // Dependencies contains replaceable integrations used by command handlers.
 type Dependencies struct {
-	DockerRunner     docker.CommandRunner
-	ECRClientFactory ECRClientFactory
-	ECSClientFactory       ECSClientFactory
+	DockerRunner          docker.CommandRunner
+	ECRClientFactory      ECRClientFactory
+	ECSClientFactory      ECSClientFactory
 	DeploymentLockFactory DeploymentLockFactory
 }
 
