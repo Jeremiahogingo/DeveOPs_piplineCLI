@@ -50,6 +50,42 @@ func TestAppendAndListRoundTrip(t *testing.T) {
 	}
 }
 
+func TestNoOpRecordsRoundTripAndLegacySameRevisionRecordsAreRecognized(t *testing.T) {
+	store, err := New(filepath.Join(t.TempDir(), "history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noOp := sampleRecord()
+	noOp.PreviousTaskDefinition = noOp.TaskDefinition
+	noOp.NoOp = true
+	if _, err := store.Append(noOp); err != nil {
+		t.Fatalf("Append(no-op) error = %v", err)
+	}
+
+	// Older Phase 6 records did not have a no_op field. Equal source and
+	// destination revisions still unambiguously identify them as no-ops.
+	legacyNoOp := sampleRecord()
+	legacyNoOp.PreviousTaskDefinition = legacyNoOp.TaskDefinition
+	if _, err := store.Append(legacyNoOp); err != nil {
+		t.Fatalf("Append(legacy no-op) error = %v", err)
+	}
+
+	records, err := store.List()
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("List() returned %d records, want 2", len(records))
+	}
+	if !records[0].NoOp || !records[0].IsNoOp() {
+		t.Fatalf("explicit no-op marker was not preserved: %+v", records[0])
+	}
+	if records[1].NoOp || !records[1].IsNoOp() {
+		t.Fatalf("legacy same-revision record was not inferred as a no-op: %+v", records[1])
+	}
+}
+
 func TestListMissingHistoryIsEmpty(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "missing.jsonl"))
 	if err != nil {

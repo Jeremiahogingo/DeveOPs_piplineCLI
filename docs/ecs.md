@@ -135,12 +135,22 @@ devops history --env staging
 devops rollback --env staging
 ~~~
 
-By default, rollback restores the previous task-definition revision from the
-latest history entry for the configured environment and service. An explicit
-`--to <task-definition-arn>` may select another revision already represented in
-that service's history. Arbitrary task definitions are rejected. Before
-updating ECS, the command verifies that the service still points to the
-task-definition revision captured by the latest history entry; a mismatch
+Every completed deploy and rollback is retained for auditing. A no-op operation
+is marked with `no_op: true` and appears as `(no-op)` in `devops history`.
+Older records without that field are also recognized as no-ops when their
+previous and resulting task-definition ARNs are identical.
+
+By default, rollback searches backward for the newest history entry that
+actually changed the task-definition revision and restores that entry's previous
+revision. No-op deploys and idempotent rollbacks remain visible in the audit
+history but do not replace the last meaningful rollback point. The rollback
+stale-state guard still uses the task-definition revision from the newest
+history event, including a no-op, so it checks against the latest known result.
+
+An explicit `--to <task-definition-arn>` may select another revision already
+represented in that service's history. Arbitrary task definitions are rejected.
+Before updating ECS, the command verifies that the service still points to the
+task-definition revision captured by the latest history event; a mismatch
 requires the operator to inspect history and reconcile external changes.
 Rollback reuses an existing ACTIVE revision and does not register a new one.
 It waits for the restored service to stabilize and appends a rollback record,

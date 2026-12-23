@@ -56,9 +56,13 @@ func newHistoryCmd(configPath *string) *cobra.Command {
 				return fmt.Errorf("write deployment history heading: %w", err)
 			}
 			for _, record := range selected {
+				action := record.Action
+				if record.IsNoOp() {
+					action += " (no-op)"
+				}
 				if _, err := fmt.Fprintf(out, "%s  %s  %s  %s  %s\n",
 					record.Timestamp.Format("2006-01-02 15:04:05 UTC"),
-					record.Action, record.ID, record.TaskDefinition, record.Image); err != nil {
+					action, record.ID, record.TaskDefinition, record.Image); err != nil {
 					return fmt.Errorf("write deployment history record: %w", err)
 				}
 			}

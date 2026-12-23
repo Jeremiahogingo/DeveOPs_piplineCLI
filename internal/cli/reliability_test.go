@@ -237,6 +237,120 @@ func TestRollbackRestoresLatestPreviousRevisionAndRecordsOperation(t *testing.T)
 	}
 }
 
+func TestRollbackSkipsNoOpDeployWhenChoosingDefaultTarget(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	store, _ := deploymenthistory.New(historyPath)
+
+	_, err := store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:new",
+		PreviousTaskDefinition: deployTestTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:new",
+		PreviousTaskDefinition: deployTestNewTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+		NoOp: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	api := newReliabilityECSAPI(deployTestNewTaskDefinition)
+	factory := func(context.Context, string, string) (*deployecs.Client, error) {
+		return deployecs.NewClient(api), nil
+	}
+	_, err = executeReliabilityCommand(t, &dockerCommandRunner{}, nil, factory,
+		"--config", configPath, "rollback", "--env", "staging")
+	if err != nil {
+		t.Fatalf("rollback error = %v", err)
+	}
+	if api.update == nil || api.update.TaskDefinition == nil || *api.update.TaskDefinition != deployTestTaskDefinition {
+		t.Fatalf("rollback target = %#v, want last meaningful predecessor %q", api.update, deployTestTaskDefinition)
+	}
+}
+
+func TestNoOpRollbackDoesNotReplaceNextDefaultRollbackTarget(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	store, _ := deploymenthistory.New(historyPath)
+	_, err := store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:new",
+		PreviousTaskDefinition: deployTestTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Explicitly selecting the already-active revision succeeds as a no-op.
+	firstAPI := newReliabilityECSAPI(deployTestNewTaskDefinition)
+	firstFactory := func(context.Context, string, string) (*deployecs.Client, error) {
+		return deployecs.NewClient(firstAPI), nil
+	}
+	_, err = executeReliabilityCommand(t, &dockerCommandRunner{}, nil, firstFactory,
+		"--config", configPath, "rollback", "--env", "staging", "--to", deployTestNewTaskDefinition)
+	if err != nil {
+		t.Fatalf("idempotent rollback error = %v", err)
+	}
+	if firstAPI.update != nil {
+		t.Fatal("rollback to the already-active task definition must not update ECS")
+	}
+
+	records, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || !records[1].NoOp || !records[1].IsNoOp() {
+		t.Fatalf("idempotent rollback was not recorded as a no-op: %+v", records)
+	}
+
+	// The following default rollback must still use the predecessor from the
+	// original transition, while its stale-state guard uses the latest event.
+	secondAPI := newReliabilityECSAPI(deployTestNewTaskDefinition)
+	secondFactory := func(context.Context, string, string) (*deployecs.Client, error) {
+		return deployecs.NewClient(secondAPI), nil
+	}
+	_, err = executeReliabilityCommand(t, &dockerCommandRunner{}, nil, secondFactory,
+		"--config", configPath, "rollback", "--env", "staging")
+	if err != nil {
+		t.Fatalf("default rollback after no-op rollback error = %v", err)
+	}
+	if secondAPI.update == nil || secondAPI.update.TaskDefinition == nil || *secondAPI.update.TaskDefinition != deployTestTaskDefinition {
+		t.Fatalf("default rollback target = %#v, want %q", secondAPI.update, deployTestTaskDefinition)
+	}
+}
+
+func TestHistoryMarksNoOpOperationsInOutput(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	store, _ := deploymenthistory.New(historyPath)
+	_, err := store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:same",
+		PreviousTaskDefinition: deployTestNewTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+		NoOp: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := executeReliabilityCommand(t, &dockerCommandRunner{}, nil, nil,
+		"--config", configPath, "history", "--env", "staging")
+	if err != nil {
+		t.Fatalf("history error = %v", err)
+	}
+	if !strings.Contains(output, "deploy (no-op)") {
+		t.Fatalf("history output does not identify no-op event: %q", output)
+	}
+}
+
 func TestRollbackRejectsTargetNotPresentInHistory(t *testing.T) {
 	configPath, _ := createDockerCLIConfig(t)
 	historyPath := filepath.Join(t.TempDir(), "history.jsonl")

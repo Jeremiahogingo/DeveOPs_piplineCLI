@@ -35,6 +35,14 @@ type Record struct {
 	PreviousTaskDefinition string    `json:"previous_task_definition"`
 	TaskDefinition         string    `json:"task_definition"`
 	Status                 string    `json:"status"`
+	NoOp                   bool      `json:"no_op,omitempty"`
+}
+
+// IsNoOp reports whether an operation left the service on the same task-definition
+// revision. The revision comparison also recognizes no-op records written before
+// the explicit no_op field was introduced.
+func (r Record) IsNoOp() bool {
+	return r.NoOp || (r.PreviousTaskDefinition != "" && r.PreviousTaskDefinition == r.TaskDefinition)
 }
 
 // Store persists one JSON record per line. Each append is issued as a single

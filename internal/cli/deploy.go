@@ -131,6 +131,7 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
 				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
 				TaskDefinition: result.TaskDefinition, Status: "succeeded",
+				NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
 			})
 			if historyErr != nil {
 				slog.Error("ECS deployment succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)

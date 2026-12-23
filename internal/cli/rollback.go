@@ -55,10 +55,19 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 				return fmt.Errorf("no deployment history is available for environment %q, cluster %q, service %q",
 					historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
 			}
+			// Keep the newest event as the expected live revision, but choose the
+			// rollback destination from the newest event that actually changed it.
+			// No-op records remain useful audit events without erasing the last
+			// meaningful rollback point.
 			latest := scoped[len(scoped)-1]
 			target := targetTaskDefinition
 			if target == "" {
-				target = latest.PreviousTaskDefinition
+				transition, found := latestTaskDefinitionTransition(scoped)
+				if !found {
+					return fmt.Errorf("no task-definition transition is available to roll back for environment %q, cluster %q, service %q",
+						historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
+				}
+				target = transition.PreviousTaskDefinition
 			} else {
 				found := false
 				for _, record := range scoped {
@@ -103,6 +112,7 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
 				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
 				TaskDefinition: result.TaskDefinition, Status: "succeeded",
+				NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
 			})
 			if historyErr != nil {
 				slog.Error("ECS rollback succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
@@ -133,4 +143,16 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 	cmd.Flags().StringVar(&timeoutOverride, "timeout", "", "Override deployment.wait_timeout for this invocation (for example: 15m)")
 	cmd.Flags().BoolVar(&confirmed, "confirm", false, "Acknowledge a rollback to an environment requiring explicit confirmation")
 	return cmd
+}
+
+// latestTaskDefinitionTransition returns the newest record that changed the
+// task-definition revision. No-op records are deliberately skipped so that a
+// repeated deploy or rollback cannot overwrite the previous meaningful target.
+func latestTaskDefinitionTransition(records []deploymenthistory.Record) (deploymenthistory.Record, bool) {
+	for i := len(records) - 1; i >= 0; i-- {
+		if !records[i].IsNoOp() {
+			return records[i], true
+		}
+	}
+	return deploymenthistory.Record{}, false
 }
