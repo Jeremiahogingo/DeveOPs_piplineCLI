@@ -7,8 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/buildinfo"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymentlock"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/config"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/docker"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
@@ -31,11 +33,15 @@ type ECRClientFactory func(context.Context, string, string, ecr.DockerRunner) (*
 // ECSClientFactory constructs an ECS client with the selected AWS region/profile.
 type ECSClientFactory func(context.Context, string, string) (*deployecs.Client, error)
 
+// DeploymentLockFactory constructs a shared DynamoDB lease coordinator.
+type DeploymentLockFactory func(context.Context, string, string, string, time.Duration) (deploymentlock.Acquirer, error)
+
 // Dependencies contains replaceable integrations used by command handlers.
 type Dependencies struct {
 	DockerRunner     docker.CommandRunner
 	ECRClientFactory ECRClientFactory
-	ECSClientFactory ECSClientFactory
+	ECSClientFactory       ECSClientFactory
+	DeploymentLockFactory DeploymentLockFactory
 }
 
 // NewRootCmd constructs the root command and its global flags.
@@ -54,6 +60,9 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	}
 	if dependencies.ECSClientFactory == nil {
 		dependencies.ECSClientFactory = deployecs.NewAWSClient
+	}
+	if dependencies.DeploymentLockFactory == nil {
+		dependencies.DeploymentLockFactory = deploymentlock.NewAWSCoordinator
 	}
 	if streams.In == nil {
 		streams.In = os.Stdin
@@ -112,8 +121,8 @@ func NewRootCmdWithDependencies(streams Streams, dependencies Dependencies) *cob
 	rootCmd.AddCommand(newDoctorCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
 	rootCmd.AddCommand(newBuildCmd(&configPath, dependencies.DockerRunner))
 	rootCmd.AddCommand(newPublishCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory))
-	rootCmd.AddCommand(newDeployCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory, dependencies.ECSClientFactory))
-	rootCmd.AddCommand(newRollbackCmd(&configPath, dependencies.ECSClientFactory))
+	rootCmd.AddCommand(newDeployCmd(&configPath, dependencies.DockerRunner, dependencies.ECRClientFactory, dependencies.ECSClientFactory, dependencies.DeploymentLockFactory))
+	rootCmd.AddCommand(newRollbackCmd(&configPath, dependencies.ECSClientFactory, dependencies.DeploymentLockFactory))
 	rootCmd.AddCommand(newHistoryCmd(&configPath))
 	return rootCmd
 }
