@@ -21,12 +21,12 @@ const (
 )
 
 type deployCommandECSAPI struct {
-	serviceCalls        int
-	updatedARN          string
+	serviceCalls          int
+	updatedARN            string
 	currentTaskDefinition string
-	currentImage        string
-	registerInput       *ecsapi.RegisterTaskDefinitionInput
-	updateInput         *ecsapi.UpdateServiceInput
+	currentImage          string
+	registerInput         *ecsapi.RegisterTaskDefinitionInput
+	updateInput           *ecsapi.UpdateServiceInput
 }
 
 func (a *deployCommandECSAPI) DescribeServices(context.Context, *ecsapi.DescribeServicesInput, ...func(*ecsapi.Options)) (*ecsapi.DescribeServicesOutput, error) {
