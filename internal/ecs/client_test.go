@@ -21,15 +21,17 @@ const (
 )
 
 type fakeECSAPI struct {
-	serviceCalls   int
-	service        ecstypes.Service
-	taskDefinition ecstypes.TaskDefinition
-	tags           []ecstypes.Tag
-	registerInput  *ecsapi.RegisterTaskDefinitionInput
-	updateInput    *ecsapi.UpdateServiceInput
-	updatedARN     string
-	failRollout    bool
-	keepPending    bool
+	serviceCalls                 int
+	service                      ecstypes.Service
+	taskDefinition               ecstypes.TaskDefinition
+	tags                         []ecstypes.Tag
+	registerInput                *ecsapi.RegisterTaskDefinitionInput
+	updateInput                  *ecsapi.UpdateServiceInput
+	updatedARN                   string
+	failRollout                  bool
+	keepPending                  bool
+	changeToTaskDefinitionAtCall int
+	changeToTaskDefinition       string
 }
 
 func newFakeECSAPI() *fakeECSAPI {
@@ -75,6 +77,17 @@ func newFakeECSAPI() *fakeECSAPI {
 func (f *fakeECSAPI) DescribeServices(_ context.Context, _ *ecsapi.DescribeServicesInput, _ ...func(*ecsapi.Options)) (*ecsapi.DescribeServicesOutput, error) {
 	f.serviceCalls++
 	service := f.service
+	if f.changeToTaskDefinitionAtCall == f.serviceCalls && f.changeToTaskDefinition != "" {
+		service.TaskDefinition = stringPointer(f.changeToTaskDefinition)
+		primary := "PRIMARY"
+		service.Deployments = []ecstypes.Deployment{{
+			Status: &primary, TaskDefinition: stringPointer(f.changeToTaskDefinition),
+			DesiredCount: service.DesiredCount, RunningCount: service.DesiredCount,
+			RolloutState: ecstypes.DeploymentRolloutState("COMPLETED"),
+		}}
+		service.PendingCount = 0
+		service.RunningCount = service.DesiredCount
+	}
 	if f.updatedARN != "" && f.serviceCalls > 1 {
 		primary := "PRIMARY"
 		service.TaskDefinition = &f.updatedARN

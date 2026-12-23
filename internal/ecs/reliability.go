@@ -96,6 +96,9 @@ func (c *Client) Rollback(ctx context.Context, options RollbackOptions) (Rollbac
 	if err := validateMutableService(service, options.Service); err != nil {
 		return RollbackResult{}, err
 	}
+	if err := validateStableService(service, options.Service); err != nil {
+		return RollbackResult{}, err
+	}
 	currentTaskDefinition := value(service.TaskDefinition)
 	if options.ExpectedCurrentTaskDefinition != "" && currentTaskDefinition != options.ExpectedCurrentTaskDefinition {
 		return RollbackResult{}, fmt.Errorf(
@@ -135,6 +138,9 @@ func (c *Client) Rollback(ctx context.Context, options RollbackOptions) (Rollbac
 		Image: image, PreviousTaskDefinition: currentTaskDefinition, TaskDefinition: options.TaskDefinition,
 	}
 	if currentTaskDefinition != options.TaskDefinition {
+		if err := c.recheckService(ctx, options.Cluster, options.Service, currentTaskDefinition, "apply rollback"); err != nil {
+			return result, err
+		}
 		_, err := c.api.UpdateService(ctx, &ecsapi.UpdateServiceInput{
 			Cluster: &options.Cluster, Service: &options.Service, TaskDefinition: &options.TaskDefinition,
 		})

@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory) *cobra.Command {
+func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory, lockFactory DeploymentLockFactory) *cobra.Command {
 	var environment string
 	var tag string
 	var timeoutOverride string
@@ -112,29 +112,42 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				return fmt.Errorf("prepare deployment history before changing ECS: %w", err)
 			}
 
-			slog.Info("starting ECS deployment",
-				"cluster", cfg.ECS.Cluster,
-				"service", cfg.ECS.Service,
-				"container", cfg.ECS.Container,
-				"image", imageReference,
-				"environment", historyEnvironment(environment),
-				"timeout", timeout.String(),
-			)
-			result, err := ecsClient.Deploy(deployContext, options)
+			lockLeaseDuration, err := parseDeploymentLockLease(cfg.Deployment.LockLeaseDuration)
 			if err != nil {
-				return fmt.Errorf("deploy ECS service: %w", err)
+				return UsageError(err)
 			}
-
-			record, historyErr := store.Append(deploymenthistory.Record{
-				Environment: historyEnvironment(environment),
-				Action:      "deploy",
-				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
-				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
-				TaskDefinition: result.TaskDefinition, Status: "succeeded",
-				NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
-			})
-			if historyErr != nil {
-				slog.Error("ECS deployment succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
+			var result deployecs.DeployResult
+			var record deploymenthistory.Record
+			var historyErr error
+			lockErr := withDeploymentLock(
+				deployContext, lockFactory, cfg.AWS.Region, cfg.AWS.Profile,
+				cfg.Deployment.LockTable, lockLeaseDuration, cfg.ECS.Cluster, cfg.ECS.Service,
+				func(lockContext context.Context) error {
+					slog.Info("starting ECS deployment",
+						"cluster", cfg.ECS.Cluster, "service", cfg.ECS.Service,
+						"container", cfg.ECS.Container, "image", imageReference,
+						"environment", historyEnvironment(environment), "timeout", timeout.String(),
+					)
+					deployed, deployErr := ecsClient.Deploy(lockContext, options)
+					if deployErr != nil {
+						return fmt.Errorf("deploy ECS service: %w", deployErr)
+					}
+					result = deployed
+					record, historyErr = store.Append(deploymenthistory.Record{
+						Environment: historyEnvironment(environment), Action: "deploy",
+						Cluster: result.Cluster, Service: result.Service, Container: result.Container,
+						Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
+						TaskDefinition: result.TaskDefinition, Status: "succeeded",
+						NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
+					})
+					if historyErr != nil {
+						slog.Error("ECS deployment succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
+					}
+					return nil
+				},
+			)
+			if lockErr != nil {
+				return fmt.Errorf("deploy ECS service: %w", lockErr)
 			}
 
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(),

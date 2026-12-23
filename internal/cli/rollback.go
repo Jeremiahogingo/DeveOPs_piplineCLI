@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Command {
+func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory, lockFactory DeploymentLockFactory) *cobra.Command {
 	var environment string
 	var targetTaskDefinition string
 	var timeoutOverride string
@@ -40,82 +40,92 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 			if err != nil {
 				return fmt.Errorf("initialize deployment history: %w", err)
 			}
-			records, err := store.List()
-			if err != nil {
-				return fmt.Errorf("read deployment history: %w", err)
-			}
-			var scoped []deploymenthistory.Record
-			for _, record := range records {
-				if record.Environment == historyEnvironment(environment) &&
-					record.Cluster == cfg.ECS.Cluster && record.Service == cfg.ECS.Service {
-					scoped = append(scoped, record)
-				}
-			}
-			if len(scoped) == 0 {
-				return fmt.Errorf("no deployment history is available for environment %q, cluster %q, service %q",
-					historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
-			}
-			// Keep the newest event as the expected live revision, but choose the
-			// rollback destination from the newest event that actually changed it.
-			// No-op records remain useful audit events without erasing the last
-			// meaningful rollback point.
-			latest := scoped[len(scoped)-1]
-			target := targetTaskDefinition
-			if target == "" {
-				transition, found := latestTaskDefinitionTransition(scoped)
-				if !found {
-					return fmt.Errorf("no task-definition transition is available to roll back for environment %q, cluster %q, service %q",
-						historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
-				}
-				target = transition.PreviousTaskDefinition
-			} else {
-				found := false
-				for _, record := range scoped {
-					if record.TaskDefinition == target || record.PreviousTaskDefinition == target {
-						found = true
-						break
-					}
-				}
-				if !found {
-					return fmt.Errorf("rollback target %q is not present in deployment history for the selected service", target)
-				}
-			}
-			if target == "" {
-				return fmt.Errorf("latest history record %q has no previous task definition to restore", latest.ID)
-			}
 			if err := store.EnsureReady(); err != nil {
 				return fmt.Errorf("prepare deployment history before changing ECS: %w", err)
 			}
-			ecsClient, err := ecsFactory(rollbackContext, cfg.AWS.Region, cfg.AWS.Profile)
+			lockLeaseDuration, err := parseDeploymentLockLease(cfg.Deployment.LockLeaseDuration)
 			if err != nil {
-				return fmt.Errorf("initialize AWS ECS client: %w", err)
+				return UsageError(err)
 			}
+			var result deployecs.RollbackResult
+			var record deploymenthistory.Record
+			var historyErr error
+			lockErr := withDeploymentLock(
+				rollbackContext, lockFactory, cfg.AWS.Region, cfg.AWS.Profile,
+				cfg.Deployment.LockTable, lockLeaseDuration, cfg.ECS.Cluster, cfg.ECS.Service,
+				func(lockContext context.Context) error {
+					records, listErr := store.List()
+					if listErr != nil {
+						return fmt.Errorf("read deployment history: %w", listErr)
+					}
+					var scoped []deploymenthistory.Record
+					for _, item := range records {
+						if item.Environment == historyEnvironment(environment) &&
+							item.Cluster == cfg.ECS.Cluster && item.Service == cfg.ECS.Service {
+							scoped = append(scoped, item)
+						}
+					}
+					if len(scoped) == 0 {
+						return fmt.Errorf("no deployment history is available for environment %q, cluster %q, service %q",
+							historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
+					}
+					latest := scoped[len(scoped)-1]
+					target := targetTaskDefinition
+					if target == "" {
+						transition, found := latestTaskDefinitionTransition(scoped)
+						if !found {
+							return fmt.Errorf("no task-definition transition is available to roll back for environment %q, cluster %q, service %q",
+								historyEnvironment(environment), cfg.ECS.Cluster, cfg.ECS.Service)
+						}
+						target = transition.PreviousTaskDefinition
+					} else {
+						found := false
+						for _, item := range scoped {
+							if item.TaskDefinition == target || item.PreviousTaskDefinition == target {
+								found = true
+								break
+							}
+						}
+						if !found {
+							return fmt.Errorf("rollback target %q is not present in deployment history for the selected service", target)
+						}
+					}
+					if target == "" {
+						return fmt.Errorf("latest history record %q has no previous task definition to restore", latest.ID)
+					}
 
-			slog.Info("starting ECS rollback",
-				"environment", historyEnvironment(environment),
-				"cluster", cfg.ECS.Cluster,
-				"service", cfg.ECS.Service,
-				"target_task_definition", target,
-				"expected_current_task_definition", latest.TaskDefinition,
+					ecsClient, clientErr := ecsFactory(lockContext, cfg.AWS.Region, cfg.AWS.Profile)
+					if clientErr != nil {
+						return fmt.Errorf("initialize AWS ECS client: %w", clientErr)
+					}
+					slog.Info("starting ECS rollback",
+						"environment", historyEnvironment(environment), "cluster", cfg.ECS.Cluster,
+						"service", cfg.ECS.Service, "target_task_definition", target,
+						"expected_current_task_definition", latest.TaskDefinition,
+					)
+					rolledBack, rollbackErr := ecsClient.Rollback(lockContext, deployecs.RollbackOptions{
+						Cluster: cfg.ECS.Cluster, Service: cfg.ECS.Service, Container: cfg.ECS.Container,
+						TaskDefinition: target, ExpectedCurrentTaskDefinition: latest.TaskDefinition,
+					})
+					if rollbackErr != nil {
+						return fmt.Errorf("rollback ECS service: %w", rollbackErr)
+					}
+					result = rolledBack
+					record, historyErr = store.Append(deploymenthistory.Record{
+						Environment: historyEnvironment(environment), Action: "rollback",
+						Cluster: result.Cluster, Service: result.Service, Container: result.Container,
+						Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
+						TaskDefinition: result.TaskDefinition, Status: "succeeded",
+						NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
+					})
+					if historyErr != nil {
+						slog.Error("ECS rollback succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
+					}
+					return nil
+				},
 			)
-			result, err := ecsClient.Rollback(rollbackContext, deployecs.RollbackOptions{
-				Cluster: cfg.ECS.Cluster, Service: cfg.ECS.Service, Container: cfg.ECS.Container,
-				TaskDefinition: target, ExpectedCurrentTaskDefinition: latest.TaskDefinition,
-			})
-			if err != nil {
-				return fmt.Errorf("rollback ECS service: %w", err)
-			}
-
-			record, historyErr := store.Append(deploymenthistory.Record{
-				Environment: historyEnvironment(environment),
-				Action:      "rollback",
-				Cluster:     result.Cluster, Service: result.Service, Container: result.Container,
-				Image: result.Image, PreviousTaskDefinition: result.PreviousTaskDefinition,
-				TaskDefinition: result.TaskDefinition, Status: "succeeded",
-				NoOp: result.PreviousTaskDefinition == result.TaskDefinition,
-			})
-			if historyErr != nil {
-				slog.Error("ECS rollback succeeded but deployment history could not be persisted", "error", historyErr, "task_definition", result.TaskDefinition)
+			if lockErr != nil {
+				return lockErr
 			}
 
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(),

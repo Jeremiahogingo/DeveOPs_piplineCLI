@@ -126,3 +126,75 @@ func TestRollbackIsIdempotentWhenTargetAlreadyActive(t *testing.T) {
 		t.Fatal("rollback to the already active task definition must be a no-op")
 	}
 }
+
+func TestDeployRejectsInProgressServiceBeforeRegistering(t *testing.T) {
+	api := newFakeECSAPI()
+	api.service.PendingCount = 1
+	api.service.RunningCount = 1
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "not stable") {
+		t.Fatalf("Deploy() error = %v, want in-progress service rejection", err)
+	}
+	if api.registerInput != nil || api.updateInput != nil {
+		t.Fatal("an in-progress service must not be mutated")
+	}
+}
+
+func TestDeployRejectsServiceRevisionChangedBeforeRegistration(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeToTaskDefinitionAtCall = 2
+	api.changeToTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:3"
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed during deployment") {
+		t.Fatalf("Deploy() error = %v, want stale pre-registration rejection", err)
+	}
+	if api.registerInput != nil || api.updateInput != nil {
+		t.Fatal("a changed service revision must be rejected before task registration")
+	}
+}
+
+func TestDeployRejectsServiceRevisionChangedAfterRegistration(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeToTaskDefinitionAtCall = 3
+	api.changeToTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:3"
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed during deployment") {
+		t.Fatalf("Deploy() error = %v, want stale pre-update rejection", err)
+	}
+	if api.registerInput == nil {
+		t.Fatal("test did not reach task-definition registration")
+	}
+	if api.updateInput != nil {
+		t.Fatal("service changed after registration; UpdateService must be skipped")
+	}
+}
+
+func TestRollbackRejectsServiceRevisionChangedBeforeUpdate(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeToTaskDefinitionAtCall = 2
+	api.changeToTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:3"
+	client := NewClient(api)
+
+	_, err := client.Rollback(context.Background(), RollbackOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer,
+		TaskDefinition: newTaskDefinition, ExpectedCurrentTaskDefinition: oldTaskDefinition,
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed during deployment") {
+		t.Fatalf("Rollback() error = %v, want stale pre-update rejection", err)
+	}
+	if api.updateInput != nil {
+		t.Fatal("rollback must not overwrite a service changed by another actor")
+	}
+}

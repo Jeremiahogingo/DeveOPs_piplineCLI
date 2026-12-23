@@ -114,9 +114,10 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
 		Dependencies{
-			DockerRunner:     runner,
-			ECRClientFactory: ecrFactory,
-			ECSClientFactory: ecsFactory,
+			DockerRunner:          runner,
+			ECRClientFactory:      ecrFactory,
+			ECSClientFactory:      ecsFactory,
+			DeploymentLockFactory: testDeploymentLockFactory(),
 		},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
@@ -193,7 +194,7 @@ func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *tes
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: testDeploymentLockFactory()},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
 	if err := cmd.Execute(); err != nil {
@@ -242,7 +243,7 @@ func TestDeployCommandBlocksDirtyGitWhenConfigured(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: testDeploymentLockFactory()},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
 	err = cmd.Execute()

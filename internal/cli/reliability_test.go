@@ -122,7 +122,7 @@ func TestDeployDryRunDoesNotMutateECSOrCreateHistory(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: testDeploymentLockFactory()},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--env", "staging", "--tag", "release-001", "--dry-run"})
 	if err := cmd.Execute(); err != nil {
@@ -413,7 +413,7 @@ func executeReliabilityCommand(t *testing.T, runner *dockerCommandRunner, ecrFac
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: testDeploymentLockFactory()},
 	)
 	cmd.SetArgs(args)
 	err := cmd.Execute()
