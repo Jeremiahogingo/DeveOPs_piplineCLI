@@ -122,6 +122,9 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 	if string(service.SchedulingStrategy) == "DAEMON" {
 		return DeployResult{}, fmt.Errorf("ECS service %q uses DAEMON scheduling; this deployment workflow currently supports REPLICA services only", options.Service)
 	}
+	if err := validateStableService(service, options.Service); err != nil {
+		return DeployResult{}, err
+	}
 	if service.TaskDefinition == nil || strings.TrimSpace(*service.TaskDefinition) == "" {
 		return DeployResult{}, fmt.Errorf("ECS service %q does not reference a task definition", options.Service)
 	}
@@ -157,6 +160,10 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 		return result, nil
 	}
 
+	if err := c.recheckService(ctx, options.Cluster, options.Service, previousTaskDefinition, "register a task definition"); err != nil {
+		return DeployResult{}, err
+	}
+
 	registerInput, err := updatedTaskDefinitionInput(described.TaskDefinition, described.Tags, options.Container, options.Image)
 	if err != nil {
 		return DeployResult{}, err
@@ -169,6 +176,14 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 		return DeployResult{}, errors.New("ECS registered the task definition but returned no task-definition ARN")
 	}
 	newTaskDefinition := *registered.TaskDefinition.TaskDefinitionArn
+
+	if err := c.recheckService(ctx, options.Cluster, options.Service, previousTaskDefinition, "update the service"); err != nil {
+		return DeployResult{
+			Cluster: options.Cluster, Service: options.Service, Container: options.Container,
+			Image: options.Image, PreviousTaskDefinition: previousTaskDefinition,
+			TaskDefinition: newTaskDefinition,
+		}, err
+	}
 
 	_, err = c.api.UpdateService(ctx, &ecsapi.UpdateServiceInput{
 		Cluster:        &options.Cluster,
@@ -195,6 +210,30 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 	result.DesiredCount = stableService.DesiredCount
 	result.RunningCount = stableService.RunningCount
 	return result, nil
+}
+
+func (c *Client) recheckService(ctx context.Context, cluster, serviceName, expectedTaskDefinition, operation string) error {
+	service, err := c.describeService(ctx, cluster, serviceName)
+	if err != nil {
+		return fmt.Errorf("recheck ECS service before attempting to %s: %w", operation, err)
+	}
+	if err := validateMutableService(service, serviceName); err != nil {
+		return err
+	}
+	if value(service.TaskDefinition) != expectedTaskDefinition {
+		return fmt.Errorf("ECS service %q changed during deployment: current task definition is %q, expected %q; refusing to %s", serviceName, value(service.TaskDefinition), expectedTaskDefinition, operation)
+	}
+	return validateStableService(service, serviceName)
+}
+
+func validateStableService(service ecstypes.Service, serviceName string) error {
+	if err := failedDeployment(service); err != nil {
+		return fmt.Errorf("ECS service %q has a failed deployment; inspect ECS events before retrying: %w", serviceName, err)
+	}
+	if !serviceStable(service, value(service.TaskDefinition)) {
+		return fmt.Errorf("ECS service %q is not stable; refusing to start or overwrite an in-progress deployment", serviceName)
+	}
+	return nil
 }
 
 func (c *Client) describeService(ctx context.Context, cluster, serviceName string) (ecstypes.Service, error) {
