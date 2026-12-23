@@ -114,8 +114,8 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
 		Dependencies{
-			DockerRunner:     runner,
-			ECRClientFactory: ecrFactory,
+			DockerRunner:          runner,
+			ECRClientFactory:      ecrFactory,
 			ECSClientFactory:      ecsFactory,
 			DeploymentLockFactory: testDeploymentLockFactory(),
 		},
