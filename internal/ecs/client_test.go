@@ -21,15 +21,15 @@ const (
 )
 
 type fakeECSAPI struct {
-	serviceCalls   int
-	service        ecstypes.Service
-	taskDefinition ecstypes.TaskDefinition
-	tags           []ecstypes.Tag
-	registerInput  *ecsapi.RegisterTaskDefinitionInput
-	updateInput    *ecsapi.UpdateServiceInput
-	updatedARN     string
-	failRollout                 bool
-	keepPending                 bool
+	serviceCalls                 int
+	service                      ecstypes.Service
+	taskDefinition               ecstypes.TaskDefinition
+	tags                         []ecstypes.Tag
+	registerInput                *ecsapi.RegisterTaskDefinitionInput
+	updateInput                  *ecsapi.UpdateServiceInput
+	updatedARN                   string
+	failRollout                  bool
+	keepPending                  bool
 	changeToTaskDefinitionAtCall int
 	changeToTaskDefinition       string
 }
