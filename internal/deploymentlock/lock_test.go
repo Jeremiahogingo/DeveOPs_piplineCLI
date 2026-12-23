@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -183,5 +184,18 @@ func TestRenewalFailureCancelsOperationContext(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("operation context was not cancelled when lease renewal failed")
+	}
+}
+
+func TestCoordinatorRejectsInvalidTableNames(t *testing.T) {
+	api := &fakeDynamoAPI{}
+	for _, table := range []string{"", "ab", "bad/table", "bad table", strings.Repeat("a", 256)} {
+		_, err := New(api, table, DefaultLeaseDuration)
+		if err == nil {
+			t.Errorf("New() accepted invalid table name %q", table)
+		}
+	}
+	if _, err := New(api, "valid.table-name_1", DefaultLeaseDuration); err != nil {
+		t.Fatalf("New() rejected valid table name: %v", err)
 	}
 }

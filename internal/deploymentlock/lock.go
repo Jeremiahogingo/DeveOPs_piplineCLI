@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	// DefaultLeaseDuration is the default duration for a renewable ECS service lease.
 	DefaultLeaseDuration = 2 * time.Minute
 	minimumLeaseDuration = 30 * time.Second
 	releaseTimeout       = 5 * time.Second
@@ -65,8 +66,8 @@ func newCoordinator(api API, tableName string, leaseDuration, renewInterval time
 		return nil, errors.New("DynamoDB deployment lock API is not initialized")
 	}
 	tableName = strings.TrimSpace(tableName)
-	if tableName == "" || len(tableName) > 255 {
-		return nil, errors.New("deployment lock table name must contain 1-255 characters")
+	if !validTableName(tableName) {
+		return nil, errors.New("deployment lock table name must be 3-255 characters and contain only letters, numbers, dots, underscores, or hyphens")
 	}
 	if leaseDuration <= 0 || renewInterval <= 0 || renewInterval >= leaseDuration {
 		return nil, errors.New("deployment lock lease and renewal intervals must be positive, with renewal shorter than the lease")
@@ -79,6 +80,22 @@ func newCoordinator(api API, tableName string, leaseDuration, renewInterval time
 		api: api, tableName: tableName, leaseDuration: leaseDuration,
 		renewInterval: renewInterval, renewTimeout: renewTimeout,
 	}, nil
+}
+
+func validTableName(name string) bool {
+	if len(name) < 3 || len(name) > 255 {
+		return false
+	}
+	for _, char := range name {
+		if (char >= 'a' && char <= 'z') ||
+			(char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') ||
+			char == '_' || char == '-' || char == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // NewAWSCoordinator uses the standard AWS credential chain and the DynamoDB

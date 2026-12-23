@@ -32,6 +32,11 @@ func withDeploymentLock(
 		return fmt.Errorf("acquire shared ECS deployment lock: %w", err)
 	}
 	operationErr := operation(lease.Context())
+	leaseContextErr := context.Cause(lease.Context())
+	if leaseContextErr != nil {
+		leaseContextErr = fmt.Errorf("deployment lock context ended before the operation completed: %w", leaseContextErr)
+		operationErr = errors.Join(operationErr, leaseContextErr)
+	}
 	releaseErr := lease.Release()
 	if releaseErr != nil {
 		releaseErr = fmt.Errorf("release shared ECS deployment lock (the lease expires automatically): %w", releaseErr)
