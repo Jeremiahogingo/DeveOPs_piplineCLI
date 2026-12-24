@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"context"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymenthistory"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymentlock"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
 )
@@ -109,6 +111,7 @@ func TestDeployDryRunDoesNotMutateECSOrCreateHistory(t *testing.T) {
 	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
 	setHistoryFile(t, configPath, historyPath)
 	runner := &dockerCommandRunner{}
+	lockManager := newTestDeploymentLockManager()
 	ecrAPI := &publishTestAPI{tagExists: true}
 	ecsAPI := &deployCommandECSAPI{}
 	ecrFactory := func(_ context.Context, _, _ string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
@@ -122,7 +125,7 @@ func TestDeployDryRunDoesNotMutateECSOrCreateHistory(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: lockManager.Factory},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--env", "staging", "--tag", "release-001", "--dry-run"})
 	if err := cmd.Execute(); err != nil {
@@ -138,6 +141,10 @@ func TestDeployDryRunDoesNotMutateECSOrCreateHistory(t *testing.T) {
 	}
 	if _, err := os.Stat(historyPath); !os.IsNotExist(err) {
 		t.Fatalf("dry-run history file stat error = %v; file should not be created", err)
+	}
+	acquired, releases, factories, _, _, _ := lockManager.snapshot()
+	if len(acquired) != 0 || releases != 0 || factories != 0 {
+		t.Fatalf("dry-run must not initialize or acquire a deployment lock: acquired=%v releases=%d factories=%d", acquired, releases, factories)
 	}
 }
 
@@ -409,13 +416,92 @@ func TestProductionRollbackRequiresConfirmationBeforeECS(t *testing.T) {
 }
 
 func executeReliabilityCommand(t *testing.T, runner *dockerCommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory, args ...string) (string, error) {
+	return executeReliabilityCommandWithLockManager(t, runner, ecrFactory, ecsFactory, newTestDeploymentLockManager(), args...)
+}
+
+func executeReliabilityCommandWithLockManager(t *testing.T, runner *dockerCommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory, lockManager *testDeploymentLockManager, args ...string) (string, error) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{
+			DockerRunner: runner, ECRClientFactory: ecrFactory,
+			ECSClientFactory: ecsFactory, DeploymentLockFactory: lockManager.Factory,
+		},
 	)
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	return stdout.String(), err
+}
+
+func TestRollbackStopsWhenAnotherProcessHoldsTheLock(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	store, _ := deploymenthistory.New(historyPath)
+	_, err := store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:new",
+		PreviousTaskDefinition: deployTestTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockManager := newTestDeploymentLockManager()
+	lockManager.acquireErr = deploymentlock.ErrHeld
+	var ecsCalled bool
+	factory := func(context.Context, string, string) (*deployecs.Client, error) {
+		ecsCalled = true
+		return nil, fmt.Errorf("ECS must not be initialized while another deployment owns the lock")
+	}
+
+	_, err = executeReliabilityCommandWithLockManager(
+		t, &dockerCommandRunner{}, nil, factory, lockManager,
+		"--config", configPath, "rollback", "--env", "staging",
+	)
+	if err == nil || !errors.Is(err, deploymentlock.ErrHeld) {
+		t.Fatalf("rollback error = %v, want ErrHeld", err)
+	}
+	if ecsCalled {
+		t.Fatal("rollback must not initialize ECS when lock acquisition fails")
+	}
+	acquired, releases, _, _, _, _ := lockManager.snapshot()
+	if len(acquired) != 1 || releases != 0 {
+		t.Fatalf("lock state after rejected rollback: acquired=%v releases=%d", acquired, releases)
+	}
+}
+
+func TestRollbackAcquiresAndReleasesTheSharedServiceLock(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	store, _ := deploymenthistory.New(historyPath)
+	_, err := store.Append(deploymenthistory.Record{
+		Environment: "staging", Action: "deploy", Cluster: "staging-cluster", Service: "sample-service",
+		Container: "app", Image: "sample-app@sha256:new",
+		PreviousTaskDefinition: deployTestTaskDefinition, TaskDefinition: deployTestNewTaskDefinition,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockManager := newTestDeploymentLockManager()
+	api := newReliabilityECSAPI(deployTestNewTaskDefinition)
+	factory := func(context.Context, string, string) (*deployecs.Client, error) {
+		return deployecs.NewClient(api), nil
+	}
+
+	_, err = executeReliabilityCommandWithLockManager(
+		t, &dockerCommandRunner{}, nil, factory, lockManager,
+		"--config", configPath, "rollback", "--env", "staging",
+	)
+	if err != nil {
+		t.Fatalf("rollback error = %v", err)
+	}
+	acquired, releases, factories, region, profile, table := lockManager.snapshot()
+	if len(acquired) != 1 || acquired[0] != deploymentlock.ResourceKey("us-east-1", "staging-cluster", "sample-service") {
+		t.Fatalf("rollback acquired unexpected lock keys: %v", acquired)
+	}
+	if releases != 1 || factories != 1 || region != "us-east-1" || profile != "" || table != "devops-deployment-locks" {
+		t.Fatalf("rollback lock lifecycle = releases:%d factories:%d region:%q profile:%q table:%q", releases, factories, region, profile, table)
+	}
 }

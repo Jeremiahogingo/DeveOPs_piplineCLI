@@ -105,43 +105,11 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 		return DeployResult{}, fmt.Errorf("image %q is not digest-pinned; deploy an ECR reference ending in @sha256:<64 hexadecimal characters>", options.Image)
 	}
 
-	service, err := c.describeService(ctx, options.Cluster, options.Service)
+	service, described, currentImage, err := c.inspectDeployment(ctx, options.Cluster, options.Service, options.Container)
 	if err != nil {
 		return DeployResult{}, err
 	}
-	if service.Status == nil || *service.Status != "ACTIVE" {
-		return DeployResult{}, fmt.Errorf("ECS service %q is not ACTIVE", options.Service)
-	}
-	if service.DeploymentController == nil || string(service.DeploymentController.Type) != "ECS" {
-		controller := "unspecified"
-		if service.DeploymentController != nil {
-			controller = string(service.DeploymentController.Type)
-		}
-		return DeployResult{}, fmt.Errorf("ECS service %q uses deployment controller %q; this command supports the ECS deployment controller only", options.Service, controller)
-	}
-	if string(service.SchedulingStrategy) == "DAEMON" {
-		return DeployResult{}, fmt.Errorf("ECS service %q uses DAEMON scheduling; this deployment workflow currently supports REPLICA services only", options.Service)
-	}
-	if service.TaskDefinition == nil || strings.TrimSpace(*service.TaskDefinition) == "" {
-		return DeployResult{}, fmt.Errorf("ECS service %q does not reference a task definition", options.Service)
-	}
-
-	previousTaskDefinition := *service.TaskDefinition
-	described, err := c.api.DescribeTaskDefinition(ctx, &ecsapi.DescribeTaskDefinitionInput{
-		TaskDefinition: &previousTaskDefinition,
-		Include:        []ecstypes.TaskDefinitionField{ecstypes.TaskDefinitionField("TAGS")},
-	})
-	if err != nil {
-		return DeployResult{}, fmt.Errorf("describe ECS task definition %q: %w", previousTaskDefinition, err)
-	}
-	if described == nil || described.TaskDefinition == nil {
-		return DeployResult{}, fmt.Errorf("ECS did not return task definition %q", previousTaskDefinition)
-	}
-
-	currentImage, found := taskDefinitionContainerImage(described.TaskDefinition, options.Container)
-	if !found {
-		return DeployResult{}, fmt.Errorf("container %q was not found in task definition family %q", options.Container, value(described.TaskDefinition.Family))
-	}
+	previousTaskDefinition := value(service.TaskDefinition)
 	if currentImage == options.Image {
 		result := DeployResult{
 			Cluster: options.Cluster, Service: options.Service, Container: options.Container,
@@ -161,6 +129,12 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 	if err != nil {
 		return DeployResult{}, err
 	}
+	if err := c.verifyServiceUnchanged(ctx, options.Cluster, options.Service, previousTaskDefinition); err != nil {
+		return DeployResult{}, fmt.Errorf("refuse to register a task definition for a stale ECS service: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return DeployResult{}, err
+	}
 	registered, err := c.api.RegisterTaskDefinition(ctx, registerInput)
 	if err != nil {
 		return DeployResult{}, fmt.Errorf("register ECS task-definition revision for family %q: %w", value(registerInput.Family), err)
@@ -170,6 +144,17 @@ func (c *Client) Deploy(ctx context.Context, options DeployOptions) (DeployResul
 	}
 	newTaskDefinition := *registered.TaskDefinition.TaskDefinitionArn
 
+	partialResult := DeployResult{
+		Cluster: options.Cluster, Service: options.Service, Container: options.Container,
+		Image: options.Image, PreviousTaskDefinition: previousTaskDefinition,
+		TaskDefinition: newTaskDefinition,
+	}
+	if err := c.verifyServiceUnchanged(ctx, options.Cluster, options.Service, previousTaskDefinition); err != nil {
+		return partialResult, fmt.Errorf("refuse to update a stale ECS service after registering task definition %q: %w", newTaskDefinition, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return partialResult, err
+	}
 	_, err = c.api.UpdateService(ctx, &ecsapi.UpdateServiceInput{
 		Cluster:        &options.Cluster,
 		Service:        &options.Service,

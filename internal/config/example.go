@@ -35,6 +35,7 @@ const exampleYAML = "version: 1\n" +
 	"  wait_timeout: 10m\n" +
 	"  require_clean_git: false\n" +
 	"  history_file: .devops/deployments.jsonl\n" +
+	"  lock_table: devops-deployment-locks\n" +
 	"  require_confirmation: false\n" +
 	"\n" +
 	"environments:\n" +

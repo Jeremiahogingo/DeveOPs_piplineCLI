@@ -46,17 +46,20 @@ cmd/devops/main.go
               |      +--> optional clean Git working-tree check
               |      +--> ECR tag-to-digest resolution
               |      +--> read-only ECS plan (when --dry-run)
+              |      +--> acquire renewable DynamoDB service lease
+              |      +--> re-check stable ECS baseline before mutation
               |      +--> register copied task-definition revision / update service
-              |      +--> monitor rollout and append deployment history
+              |      +--> monitor rollout, append history, release lease
               |
               +--> history
               |      +--> read and filter the append-only deployment ledger
               |
               +--> rollback
-              |      +--> select a historical task-definition revision
-              |      +--> verify current revision to prevent stale rollback
+              |      +--> acquire renewable DynamoDB service lease
+              |      +--> select a historical task-definition revision under the lease
+              |      +--> re-check current stable revision before update
               |      +--> update service and monitor restored rollout
-              |      +--> append rollback history entry
+              |      +--> append rollback history entry and release lease
               |
               +--> version
 ```
@@ -78,6 +81,9 @@ cmd/devops/main.go
 - `internal/deploymenthistory`: validated append-only JSON Lines records for
   successful deployments and rollbacks, including durable writes and corruption
   detection.
+- `internal/deploymentlock`: DynamoDB conditional-write leases with automatic
+  renewal, owner-checked release, expiry takeover, and cancellation on lost
+  ownership; the same lease serializes CLI deploy and rollback operations.
 - `internal/logging`: structured text/JSON logging based on Go's `log/slog`.
 - `internal/buildinfo`: version, commit and build-date metadata.
 
@@ -142,7 +148,11 @@ digest already present in the selected container is treated as a no-op after
 the existing service is confirmed stable.
 
 The command does not create clusters or services, change networking, or
-reconfigure task roles. ECS task-definition registration requires
+reconfigure task roles. Mutating deploy and rollback operations acquire the same
+renewable DynamoDB lease scoped to region, cluster and service. An active,
+failed, pending, or multiply-deployed ECS baseline is rejected before the CLI
+registers or applies a revision. The service is re-described immediately before
+registration and update to detect changes that occurred during planning. ECS task-definition registration requires
 `iam:PassRole` for the task and execution roles already present in the task
 definition. The `deploy --dry-run` path calls only ECS/ECR inspection APIs. Successful
 mutations are appended to a local JSON Lines ledger. Rollback reuses a revision
@@ -180,5 +190,11 @@ ledger is an operational aid rather than a shared or tamper-evident audit store.
 | 130 | Context cancellation / interrupt |
 
 ## Next implementation boundary
+
+The lock is cooperative: other automation and manual operators must use the
+same DynamoDB protocol to participate in serialization. ECS `UpdateService` has
+no native compare-and-swap precondition, so the final recheck narrows but cannot
+eliminate a race with a non-cooperating writer. See [ecs.md](ecs.md#cross-process-deployment-locking)
+for table setup and required IAM permissions.
 
 The next implementation boundary is broader operational integration: centralized audit retention, deployment notifications, and optionally multi-account or multi-region orchestration. The local reliability primitives should remain replaceable and should not weaken the digest-pinned ECS boundary.

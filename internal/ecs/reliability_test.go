@@ -126,3 +126,34 @@ func TestRollbackIsIdempotentWhenTargetAlreadyActive(t *testing.T) {
 		t.Fatal("rollback to the already active task definition must be a no-op")
 	}
 }
+
+func TestPlanRejectsServiceWhileAnotherDeploymentIsActive(t *testing.T) {
+	api := newFakeECSAPI()
+	api.service.Deployments[0].RolloutState = ecstypes.DeploymentRolloutState("IN_PROGRESS")
+	client := NewClient(api)
+
+	_, err := client.Plan(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "already has a deployment in progress") {
+		t.Fatalf("Plan() error = %v, want active-deployment rejection", err)
+	}
+}
+
+func TestRollbackRechecksServiceAfterLoadingTargetRevision(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeTaskDefinitionOnCall = 2
+	api.externallyChangedTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:99"
+	client := NewClient(api)
+
+	_, err := client.Rollback(context.Background(), RollbackOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer,
+		TaskDefinition: newTaskDefinition, ExpectedCurrentTaskDefinition: oldTaskDefinition,
+	})
+	if err == nil || !strings.Contains(err.Error(), "refuse to update ECS service with a stale rollback plan") {
+		t.Fatalf("Rollback() error = %v, want stale pre-update rejection", err)
+	}
+	if api.updateInput != nil {
+		t.Fatal("rollback must not overwrite a service changed while its target was being inspected")
+	}
+}

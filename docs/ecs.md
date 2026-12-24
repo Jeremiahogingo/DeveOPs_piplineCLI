@@ -194,6 +194,73 @@ To resolve the image digest, it needs:
 - `ecr:DescribeRepositories`
 - `ecr:DescribeImages`
 
+## Cross-process deployment locking
+
+Every mutating `deploy` and `rollback` command acquires a renewable lease in
+DynamoDB before it reads deployment history or calls ECS. The lock key is scoped
+to the selected AWS region, ECS cluster, and ECS service. The table is also
+scoped to the AWS account used by the selected AWS credentials. Commands that
+target the same service therefore serialize across separate CLI processes and
+operator machines, provided they use the same AWS account, region, and table.
+
+The default table name is `devops-deployment-locks`. Create it once in each
+AWS account and region used for deployments:
+
+~~~sh
+aws dynamodb create-table \
+  --table-name devops-deployment-locks \
+  --attribute-definitions AttributeName=lock_key,AttributeType=S \
+  --key-schema AttributeName=lock_key,KeyType=HASH \
+  --billing-mode PAY_PER_REQUEST \
+  --region us-east-1
+~~~
+
+Enable DynamoDB TTL to clean up abandoned lock items after their lease expires:
+
+~~~sh
+aws dynamodb update-time-to-live \
+  --table-name devops-deployment-locks \
+  --time-to-live-specification Enabled=true,AttributeName=expires_at \
+  --region us-east-1
+~~~
+
+TTL cleanup is asynchronous; lock acquisition does not depend on TTL deletion.
+The CLI checks the numeric `expires_at` field in a conditional write, renews
+the lease while the operation runs, and conditionally releases only the item
+owned by that process. The default lease is two minutes and renews every
+one-third of its duration. If renewal fails or ownership changes, the CLI
+cancels the operation context and reports the lost lease. A stale owner cannot
+delete a replacement owner's lock.
+
+Set a custom table name globally or for an environment:
+
+~~~yaml
+deployment:
+  lock_table: devops-deployment-locks
+environments:
+  staging:
+    deployment:
+      lock_table: devops-staging-deployment-locks
+~~~
+
+The deployment identity needs these additional IAM actions on the lock table:
+`dynamodb:PutItem`, `dynamodb:UpdateItem`, and `dynamodb:DeleteItem`.
+The table must have a String partition key named `lock_key`. Synchronize
+operator-machine clocks; lease expiration comparisons use UTC Unix timestamps.
+
+A lock conflict is rejected immediately with an actionable error rather than
+waiting indefinitely. Retry after the current deployment or rollback finishes.
+Read-only `deploy --dry-run` does not acquire a lock.
+
+The lease coordinates CLI processes that use this table. Other automation and
+manual ECS changes must honor the same lock protocol to participate in
+serialization. ECS `UpdateService` has no compare-and-swap precondition, so
+the CLI also re-describes the service immediately before task-definition
+registration and service update and rejects a changed or unstable baseline.
+That recheck narrows the race window but cannot atomically fence a writer that
+does not use the shared lock. Do not run out-of-band changes to the same ECS
+service concurrently with this CLI.
+
 The permissions used to publish images are described in [ecr.md](ecr.md).
 The AWS SDK credential chain is used for all AWS calls. Do not put access keys,
 secret keys, session tokens, or other credentials in `devops.yaml`.

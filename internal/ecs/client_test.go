@@ -30,6 +30,8 @@ type fakeECSAPI struct {
 	updatedARN     string
 	failRollout    bool
 	keepPending    bool
+	changeTaskDefinitionOnCall int
+	externallyChangedTaskDefinition string
 }
 
 func newFakeECSAPI() *fakeECSAPI {
@@ -92,6 +94,12 @@ func (f *fakeECSAPI) DescribeServices(_ context.Context, _ *ecsapi.DescribeServi
 		if f.keepPending {
 			service.PendingCount = 1
 			service.RunningCount = 1
+		}
+	}
+	if f.changeTaskDefinitionOnCall == f.serviceCalls && f.externallyChangedTaskDefinition != "" {
+		service.TaskDefinition = stringPointer(f.externallyChangedTaskDefinition)
+		if len(service.Deployments) > 0 {
+			service.Deployments[0].TaskDefinition = stringPointer(f.externallyChangedTaskDefinition)
 		}
 	}
 	return &ecsapi.DescribeServicesOutput{Services: []ecstypes.Service{service}}, nil
@@ -274,5 +282,74 @@ func TestDeployDoesNotRegisterDuplicateTaskDefinitionForSameImage(t *testing.T) 
 	}
 	if result.DesiredCount != 2 || result.RunningCount != 2 {
 		t.Fatalf("result counts = desired %d, running %d, want 2/2", result.DesiredCount, result.RunningCount)
+	}
+}
+
+func TestDeployRejectsServiceWithActiveDeploymentBeforeRegistering(t *testing.T) {
+	api := newFakeECSAPI()
+	api.service.Deployments[0].RolloutState = ecstypes.DeploymentRolloutState("IN_PROGRESS")
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "already has a deployment in progress") {
+		t.Fatalf("Deploy() error = %v, want active-deployment rejection", err)
+	}
+	if api.registerInput != nil || api.updateInput != nil {
+		t.Fatal("active ECS deployment must prevent task-definition registration and service update")
+	}
+}
+
+func TestDeployRejectsMultipleDeploymentRecordsBeforeRegistering(t *testing.T) {
+	api := newFakeECSAPI()
+	api.service.Deployments = append(api.service.Deployments, api.service.Deployments[0])
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "has 2 deployment records") {
+		t.Fatalf("Deploy() error = %v, want multiple-deployment rejection", err)
+	}
+	if api.registerInput != nil || api.updateInput != nil {
+		t.Fatal("overlapping ECS deployments must prevent all mutations")
+	}
+}
+
+func TestDeployRechecksServiceBeforeRegisteringTaskDefinition(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeTaskDefinitionOnCall = 2
+	api.externallyChangedTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:99"
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "refuse to register a task definition for a stale ECS service") {
+		t.Fatalf("Deploy() error = %v, want stale pre-registration rejection", err)
+	}
+	if api.registerInput != nil || api.updateInput != nil {
+		t.Fatal("stale service state must be rejected before registering or updating ECS")
+	}
+}
+
+func TestDeployRechecksServiceAfterRegistrationBeforeUpdating(t *testing.T) {
+	api := newFakeECSAPI()
+	api.changeTaskDefinitionOnCall = 3
+	api.externallyChangedTaskDefinition = "arn:aws:ecs:us-east-1:123456789012:task-definition/sample-app:99"
+	client := NewClient(api)
+
+	_, err := client.Deploy(context.Background(), DeployOptions{
+		Cluster: testCluster, Service: testService, Container: testContainer, Image: testImage,
+	})
+	if err == nil || !strings.Contains(err.Error(), "refuse to update a stale ECS service") {
+		t.Fatalf("Deploy() error = %v, want stale pre-update rejection", err)
+	}
+	if api.registerInput == nil {
+		t.Fatal("task definition should have been registered before the final stale-state check")
+	}
+	if api.updateInput != nil {
+		t.Fatal("stale service state must prevent UpdateService")
 	}
 }

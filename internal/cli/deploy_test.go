@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	ecsapi "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymenthistory"
+	"github.com/jeremiahogingo/devops-pipeline-cli/internal/deploymentlock"
 	"github.com/jeremiahogingo/devops-pipeline-cli/internal/ecr"
 	deployecs "github.com/jeremiahogingo/devops-pipeline-cli/internal/ecs"
 )
@@ -97,6 +99,7 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	runner := &dockerCommandRunner{}
 	ecrAPI := &publishTestAPI{tagExists: true}
 	ecsAPI := &deployCommandECSAPI{}
+	lockManager := newTestDeploymentLockManager()
 	ecrFactory := func(_ context.Context, region, profile string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
 		if region != "us-east-1" || profile != "" {
 			t.Fatalf("ECR factory received region=%q profile=%q", region, profile)
@@ -117,6 +120,7 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 			DockerRunner:     runner,
 			ECRClientFactory: ecrFactory,
 			ECSClientFactory: ecsFactory,
+			DeploymentLockFactory: lockManager.Factory,
 		},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
@@ -136,6 +140,13 @@ func TestDeployCommandResolvesECRDigestAndUpdatesECS(t *testing.T) {
 	}
 	if ecsAPI.registerInput == nil || ecsAPI.updateInput == nil {
 		t.Fatal("deploy command did not register a task definition and update the ECS service")
+	}
+	acquired, releases, factories, region, profile, table := lockManager.snapshot()
+	if len(acquired) != 1 || acquired[0] != deploymentlock.ResourceKey("us-east-1", "sample-cluster", "sample-service") {
+		t.Fatalf("deployment lock keys = %v", acquired)
+	}
+	if releases != 1 || factories != 1 || region != "us-east-1" || profile != "" || table != "devops-deployment-locks" {
+		t.Fatalf("deployment lock factory/release state = releases:%d factories:%d region:%q profile:%q table:%q", releases, factories, region, profile, table)
 	}
 	if len(ecsAPI.registerInput.ContainerDefinitions) != 2 {
 		t.Fatalf("registered container count = %d, want app and sidecar", len(ecsAPI.registerInput.ContainerDefinitions))
@@ -183,6 +194,7 @@ func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *tes
 		currentTaskDefinition: deployTestNewTaskDefinition,
 		currentImage:          currentImage,
 	}
+	lockManager := newTestDeploymentLockManager()
 	ecrFactory := func(_ context.Context, _, _ string, processRunner ecr.DockerRunner) (*ecr.Client, error) {
 		return ecr.NewClient(ecrAPI, processRunner), nil
 	}
@@ -193,7 +205,7 @@ func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *tes
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: lockManager.Factory},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
 	if err := cmd.Execute(); err != nil {
@@ -201,6 +213,10 @@ func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *tes
 	}
 	if ecsAPI.registerInput != nil || ecsAPI.updateInput != nil {
 		t.Fatal("no-op deployment must not register a task definition or update ECS")
+	}
+	acquired, releases, _, _, _, _ := lockManager.snapshot()
+	if len(acquired) != 1 || releases != 1 {
+		t.Fatalf("no-op deploy lock state: acquired=%v releases=%d", acquired, releases)
 	}
 
 	records, err := store.List()
@@ -215,6 +231,54 @@ func TestDeployNoOpIsRecordedWithoutCreatingAnotherTaskDefinitionRevision(t *tes
 		noOp.PreviousTaskDefinition != deployTestNewTaskDefinition ||
 		noOp.TaskDefinition != deployTestNewTaskDefinition {
 		t.Fatalf("no-op deployment was not explicitly recorded: %+v", noOp)
+	}
+}
+
+func TestDeployStopsBeforeECSWhenAnotherProcessHoldsTheLock(t *testing.T) {
+	configPath, _ := createDockerCLIConfig(t)
+	historyPath := filepath.Join(t.TempDir(), "deployments.jsonl")
+	setHistoryFile(t, configPath, historyPath)
+	lockManager := newTestDeploymentLockManager()
+	lockManager.acquireErr = deploymentlock.ErrHeld
+
+	ecrFactory := func(_ context.Context, _ string, _ string, runner ecr.DockerRunner) (*ecr.Client, error) {
+		return ecr.NewClient(&publishTestAPI{tagExists: true}, runner), nil
+	}
+	var ecsFactoryCalled bool
+	ecsFactory := func(context.Context, string, string) (*deployecs.Client, error) {
+		ecsFactoryCalled = true
+		return nil, errors.New("ECS factory must not be called when lock acquisition fails")
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := NewRootCmdWithDependencies(
+		Streams{Out: &stdout, Err: &stderr},
+		Dependencies{
+			DockerRunner: &dockerCommandRunner{}, ECRClientFactory: ecrFactory,
+			ECSClientFactory: ecsFactory, DeploymentLockFactory: lockManager.Factory,
+		},
+	)
+	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
+	err := cmd.Execute()
+	if err == nil || !errors.Is(err, deploymentlock.ErrHeld) {
+		t.Fatalf("deploy error = %v, want ErrHeld", err)
+	}
+	if ecsFactoryCalled {
+		t.Fatal("ECS client must not be initialized after lock acquisition fails")
+	}
+	acquired, releases, _, _, _, _ := lockManager.snapshot()
+	if len(acquired) != 1 || releases != 0 {
+		t.Fatalf("lock state after failed acquisition: acquired=%v releases=%d", acquired, releases)
+	}
+	store, err := deploymenthistory.New(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("history records = %+v, want no record when lock is held", records)
 	}
 }
 
@@ -242,7 +306,7 @@ func TestDeployCommandBlocksDirtyGitWhenConfigured(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd := NewRootCmdWithDependencies(
 		Streams{Out: &stdout, Err: &stderr},
-		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory},
+		Dependencies{DockerRunner: runner, ECRClientFactory: ecrFactory, ECSClientFactory: ecsFactory, DeploymentLockFactory: newTestDeploymentLockManager().Factory},
 	)
 	cmd.SetArgs([]string{"--config", configPath, "deploy", "--tag", "release-001"})
 	err = cmd.Execute()

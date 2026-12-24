@@ -46,6 +46,7 @@ deployment:
   wait_timeout: 10m
   require_clean_git: false
   history_file: .devops/deployments.jsonl
+  lock_table: devops-deployment-locks
   require_confirmation: false
 
 environments:
@@ -84,6 +85,7 @@ base value of `true`.
   is `.devops/deployments.jsonl`, created with owner-only permissions. Relative
   paths are resolved from the process working directory. Environment overrides
   may use separate files when operators need isolated histories.
+- `deployment.lock_table` selects the DynamoDB table shared by operators to coordinate deploy and rollback operations. The default is `devops-deployment-locks`; provision the table in the selected AWS account and region with a String partition key named `lock_key`. See [ecs.md](ecs.md#cross-process-deployment-locking) for setup and IAM permissions.
 - `deployment.require_confirmation` requires `--confirm` before a mutating
   deploy or rollback. The `production` environment always requires `--confirm`,
   even when this setting is false. Read-only `deploy --dry-run` does not require it.

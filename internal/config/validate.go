@@ -12,6 +12,7 @@ var repositoryPattern = regexp.MustCompile("^[a-z0-9]+(?:[._/-][a-z0-9]+)*$")
 var resourcePattern = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 var regionPattern = regexp.MustCompile("^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$")
 var profilePattern = regexp.MustCompile("^[A-Za-z0-9_.@-]+$")
+var tableNamePattern = regexp.MustCompile("^[A-Za-z0-9_.-]{3,255}$")
 var platformPattern = regexp.MustCompile("^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_.-]+)?$")
 var environmentPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
@@ -134,6 +135,10 @@ func validateEffective(c Config, prefix string) []ValidationIssue {
 		}
 	}
 	require("deployment.history_file", c.Deployment.HistoryFile)
+	require("deployment.lock_table", c.Deployment.LockTable)
+	if c.Deployment.LockTable != "" && !tableNamePattern.MatchString(c.Deployment.LockTable) {
+		add("deployment.lock_table", "must be 3-255 characters and contain only letters, numbers, dots, underscores, or hyphens")
+	}
 	return issues
 }
 
@@ -152,6 +157,7 @@ func applyEnvironment(base Config, override EnvironmentConfig) Config {
 	applyString(&base.ECS.Container, override.ECS.Container)
 	applyString(&base.Deployment.WaitTimeout, override.Deployment.WaitTimeout)
 	applyString(&base.Deployment.HistoryFile, override.Deployment.HistoryFile)
+	applyString(&base.Deployment.LockTable, override.Deployment.LockTable)
 	if override.Deployment.RequireCleanGit != nil {
 		base.Deployment.RequireCleanGit = *override.Deployment.RequireCleanGit
 	}

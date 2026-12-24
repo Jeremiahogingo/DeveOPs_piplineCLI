@@ -96,6 +96,9 @@ func (c *Client) Rollback(ctx context.Context, options RollbackOptions) (Rollbac
 	if err := validateMutableService(service, options.Service); err != nil {
 		return RollbackResult{}, err
 	}
+	if err := validateStableService(service, options.Service); err != nil {
+		return RollbackResult{}, err
+	}
 	currentTaskDefinition := value(service.TaskDefinition)
 	if options.ExpectedCurrentTaskDefinition != "" && currentTaskDefinition != options.ExpectedCurrentTaskDefinition {
 		return RollbackResult{}, fmt.Errorf(
@@ -135,6 +138,12 @@ func (c *Client) Rollback(ctx context.Context, options RollbackOptions) (Rollbac
 		Image: image, PreviousTaskDefinition: currentTaskDefinition, TaskDefinition: options.TaskDefinition,
 	}
 	if currentTaskDefinition != options.TaskDefinition {
+		if err := c.verifyServiceUnchanged(ctx, options.Cluster, options.Service, currentTaskDefinition); err != nil {
+			return result, fmt.Errorf("refuse to update ECS service with a stale rollback plan: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		_, err := c.api.UpdateService(ctx, &ecsapi.UpdateServiceInput{
 			Cluster: &options.Cluster, Service: &options.Service, TaskDefinition: &options.TaskDefinition,
 		})
@@ -162,6 +171,9 @@ func (c *Client) inspectDeployment(ctx context.Context, cluster, serviceName, co
 		return ecstypes.Service{}, nil, "", err
 	}
 	if err := validateMutableService(service, serviceName); err != nil {
+		return ecstypes.Service{}, nil, "", err
+	}
+	if err := validateStableService(service, serviceName); err != nil {
 		return ecstypes.Service{}, nil, "", err
 	}
 	taskDefinitionARN := value(service.TaskDefinition)
@@ -198,6 +210,74 @@ func validateMutableService(service ecstypes.Service, serviceName string) error 
 	}
 	if strings.TrimSpace(value(service.TaskDefinition)) == "" {
 		return fmt.Errorf("ECS service %q does not reference a task definition", serviceName)
+	}
+	return nil
+}
+
+
+// verifyServiceUnchanged re-reads the service immediately before a mutation.
+// ECS UpdateService does not expose a conditional task-definition precondition,
+// so the shared CLI lease plus this final revision/state check is the strongest
+// guard available through the ECS API.
+func (c *Client) verifyServiceUnchanged(ctx context.Context, cluster, serviceName, expectedTaskDefinition string) error {
+	service, err := c.describeService(ctx, cluster, serviceName)
+	if err != nil {
+		return err
+	}
+	if err := validateMutableService(service, serviceName); err != nil {
+		return err
+	}
+	if err := validateStableService(service, serviceName); err != nil {
+		return err
+	}
+	current := value(service.TaskDefinition)
+	if current != expectedTaskDefinition {
+		return fmt.Errorf(
+			"ECS service %q changed during deployment planning: current task definition is %q, expected %q; refusing to mutate the service",
+			serviceName, current, expectedTaskDefinition,
+		)
+	}
+	return nil
+}
+
+// validateStableService rejects an ECS service while another deployment is
+// active, failed, or still converging. Mutations start only from a stable
+// baseline with one completed primary deployment and matching task counts.
+func validateStableService(service ecstypes.Service, serviceName string) error {
+	if len(service.Deployments) != 1 {
+		return fmt.Errorf(
+			"ECS service %q has %d deployment records; wait for the current deployment to finish before deploying or rolling back",
+			serviceName, len(service.Deployments),
+		)
+	}
+	deployment := service.Deployments[0]
+	if deployment.Status != nil && *deployment.Status != "PRIMARY" {
+		return fmt.Errorf("ECS service %q has no primary deployment; refusing to start another mutation", serviceName)
+	}
+	if deployment.TaskDefinition != nil && value(deployment.TaskDefinition) != value(service.TaskDefinition) {
+		return fmt.Errorf(
+			"ECS service %q primary deployment references task definition %q while the service references %q; refusing a stale mutation",
+			serviceName, value(deployment.TaskDefinition), value(service.TaskDefinition),
+		)
+	}
+	switch state := string(deployment.RolloutState); state {
+	case "", "COMPLETED":
+	case "IN_PROGRESS":
+		return fmt.Errorf("ECS service %q already has a deployment in progress; wait for it to stabilize", serviceName)
+	case "FAILED":
+		reason := value(deployment.RolloutStateReason)
+		if reason == "" {
+			reason = "ECS reported a failed rollout"
+		}
+		return fmt.Errorf("ECS service %q has a failed deployment: %s; inspect ECS events before retrying", serviceName, reason)
+	default:
+		return fmt.Errorf("ECS service %q has unsupported rollout state %q; refusing to mutate it", serviceName, state)
+	}
+	if service.PendingCount != 0 || service.RunningCount != service.DesiredCount {
+		return fmt.Errorf(
+			"ECS service %q is not stable (running %d, pending %d, desired %d); wait for it to stabilize",
+			serviceName, service.RunningCount, service.PendingCount, service.DesiredCount,
+		)
 	}
 	return nil
 }

@@ -34,6 +34,9 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if cfg.Deployment.WaitTimeout != "10m" {
 		t.Fatalf("WaitTimeout = %q, want 10m", cfg.Deployment.WaitTimeout)
 	}
+	if cfg.Deployment.LockTable != DefaultLockTable {
+		t.Fatalf("LockTable = %q, want %q", cfg.Deployment.LockTable, DefaultLockTable)
+	}
 }
 
 func TestParseRejectsInvalidDocuments(t *testing.T) {

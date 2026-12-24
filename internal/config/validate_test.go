@@ -126,6 +126,35 @@ func TestEnvironmentNamesAreValidated(t *testing.T) {
 	}
 }
 
+func TestResolveEnvironmentOverridesDeploymentLockTable(t *testing.T) {
+	data := validYAML + `deployment:
+  lock_table: shared-locks
+environments:
+  staging:
+    deployment:
+      lock_table: staging-locks
+`
+	cfg, err := Parse(strings.NewReader(data))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	resolved, err := cfg.ResolveEnvironment("staging")
+	if err != nil {
+		t.Fatalf("ResolveEnvironment() error = %v", err)
+	}
+	if resolved.Deployment.LockTable != "staging-locks" {
+		t.Fatalf("LockTable = %q, want staging-locks", resolved.Deployment.LockTable)
+	}
+}
+
+func TestValidateRejectsInvalidDeploymentLockTable(t *testing.T) {
+	data := validYAML + "deployment:\n  lock_table: bad/table\n"
+	_, err := Parse(strings.NewReader(data))
+	if err == nil || !strings.Contains(err.Error(), "deployment.lock_table") {
+		t.Fatalf("Parse() error = %v, want deployment.lock_table validation error", err)
+	}
+}
+
 func TestValidateRejectsInvalidBuildTimeout(t *testing.T) {
 	data := validYAML + "build:\n  timeout: 0s\n"
 	_, err := Parse(strings.NewReader(data))

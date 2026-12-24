@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory) *cobra.Command {
+func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory ECRClientFactory, ecsFactory ECSClientFactory, lockFactory DeploymentLockFactory) *cobra.Command {
 	var environment string
 	var tag string
 	var timeoutOverride string
@@ -75,16 +75,16 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				return wrapped
 			}
 
-			ecsClient, err := ecsFactory(deployContext, cfg.AWS.Region, cfg.AWS.Profile)
-			if err != nil {
-				return fmt.Errorf("initialize AWS ECS client: %w", err)
-			}
 			options := deployecs.DeployOptions{
 				Cluster: cfg.ECS.Cluster, Service: cfg.ECS.Service,
 				Container: cfg.ECS.Container, Image: imageReference,
 			}
 
 			if dryRun {
+				ecsClient, err := ecsFactory(deployContext, cfg.AWS.Region, cfg.AWS.Profile)
+				if err != nil {
+					return fmt.Errorf("initialize AWS ECS client: %w", err)
+				}
 				plan, err := ecsClient.Plan(deployContext, options)
 				if err != nil {
 					return fmt.Errorf("plan ECS deployment: %w", err)
@@ -112,6 +112,20 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				return fmt.Errorf("prepare deployment history before changing ECS: %w", err)
 			}
 
+			lease, releaseLock, err := acquireDeploymentLock(
+				deployContext, lockFactory, cfg.AWS.Region, cfg.AWS.Profile,
+				cfg.Deployment.LockTable, cfg.ECS.Cluster, cfg.ECS.Service,
+			)
+			if err != nil {
+				return err
+			}
+			defer releaseLock()
+
+			ecsClient, err := ecsFactory(lease.Context(), cfg.AWS.Region, cfg.AWS.Profile)
+			if err != nil {
+				return fmt.Errorf("initialize AWS ECS client while holding deployment lock: %w", err)
+			}
+
 			slog.Info("starting ECS deployment",
 				"cluster", cfg.ECS.Cluster,
 				"service", cfg.ECS.Service,
@@ -120,9 +134,12 @@ func newDeployCmd(configPath *string, runner docker.CommandRunner, ecrFactory EC
 				"environment", historyEnvironment(environment),
 				"timeout", timeout.String(),
 			)
-			result, err := ecsClient.Deploy(deployContext, options)
+			result, err := ecsClient.Deploy(lease.Context(), options)
 			if err != nil {
-				return fmt.Errorf("deploy ECS service: %w", err)
+				return deploymentOperationError(lease, "deploy ECS service", err)
+			}
+			if err := lease.Err(); err != nil {
+				return deploymentOperationError(lease, "accept ECS deployment result", err)
 			}
 
 			record, historyErr := store.Append(deploymenthistory.Record{

@@ -8,6 +8,8 @@ const (
 	DefaultFileName = "devops.yaml"
 	// DefaultHistoryFile is the append-only deployment history location.
 	DefaultHistoryFile = ".devops/deployments.jsonl"
+	// DefaultLockTable is the DynamoDB table used to coordinate mutating ECS operations.
+	DefaultLockTable = "devops-deployment-locks"
 	// MaxFileSize limits configuration input to keep parsing bounded.
 	MaxFileSize = 1 << 20
 )
@@ -63,6 +65,7 @@ type DeploymentConfig struct {
 	WaitTimeout         string `yaml:"wait_timeout"`
 	RequireCleanGit     bool   `yaml:"require_clean_git"`
 	HistoryFile         string `yaml:"history_file"`
+	LockTable           string `yaml:"lock_table"`
 	RequireConfirmation bool   `yaml:"require_confirmation"`
 }
 
@@ -81,6 +84,7 @@ type EnvironmentDeploymentConfig struct {
 	WaitTimeout         string `yaml:"wait_timeout,omitempty"`
 	RequireCleanGit     *bool  `yaml:"require_clean_git,omitempty"`
 	HistoryFile         string `yaml:"history_file,omitempty"`
+	LockTable           string `yaml:"lock_table,omitempty"`
 	RequireConfirmation *bool  `yaml:"require_confirmation,omitempty"`
 }
 
@@ -107,6 +111,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.Deployment.HistoryFile == "" {
 		c.Deployment.HistoryFile = DefaultHistoryFile
+	}
+	if c.Deployment.LockTable == "" {
+		c.Deployment.LockTable = DefaultLockTable
 	}
 	return c
 }

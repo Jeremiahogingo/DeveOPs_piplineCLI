@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Command {
+func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory, lockFactory DeploymentLockFactory) *cobra.Command {
 	var environment string
 	var targetTaskDefinition string
 	var timeoutOverride string
@@ -33,8 +33,17 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 			if err != nil {
 				return err
 			}
-			rollbackContext, cancel := context.WithTimeout(cmd.Context(), timeout)
+			baseRollbackContext, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
+			lease, releaseLock, err := acquireDeploymentLock(
+				baseRollbackContext, lockFactory, cfg.AWS.Region, cfg.AWS.Profile,
+				cfg.Deployment.LockTable, cfg.ECS.Cluster, cfg.ECS.Service,
+			)
+			if err != nil {
+				return err
+			}
+			defer releaseLock()
+			rollbackContext := lease.Context()
 
 			store, err := deploymenthistory.New(cfg.Deployment.HistoryFile)
 			if err != nil {
@@ -103,7 +112,10 @@ func newRollbackCmd(configPath *string, ecsFactory ECSClientFactory) *cobra.Comm
 				TaskDefinition: target, ExpectedCurrentTaskDefinition: latest.TaskDefinition,
 			})
 			if err != nil {
-				return fmt.Errorf("rollback ECS service: %w", err)
+				return deploymentOperationError(lease, "rollback ECS service", err)
+			}
+			if err := lease.Err(); err != nil {
+				return deploymentOperationError(lease, "accept ECS rollback result", err)
 			}
 
 			record, historyErr := store.Append(deploymenthistory.Record{
